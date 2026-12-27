@@ -16,7 +16,7 @@
 {"id": "arm-half-vectors", "case": {"target": "armv7-linux-hf", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "C", "params": [], "ret": {"Vector": ["F16", 8]}, "seed": 5}]}}
 {"id": "avr-bool-extension", "case": {"target": "avr", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"S": "Bool"}], "ret": null, "seed": 5}]}}
 {"id": "amdgcn-extension", "case": {"target": "amdgcn", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"S": "U8"}], "ret": null, "seed": 5}]}}
-{"id": "arm-explicit-alignment", "case": {"target": "aarch64-softfloat", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"S": "I32"}, {"S": "I32"}, {"S": "I32"}, {"S": "I32"}, {"S": "I32"}, {"Struct": {"f": [{"S": "I32"}], "align": 16}}], "ret": null, "seed": 5}]}}
+{"id": "aarch64-softfloat-explicit-alignment", "case": {"target": "aarch64-softfloat", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"S": "I32"}, {"S": "I32"}, {"S": "I32"}, {"S": "I32"}, {"S": "I32"}, {"Struct": {"f": [{"S": "I32"}], "align": 16}}], "ret": null, "seed": 5}]}}
 {"id": "preserve-most-return", "case": {"target": "i686-softfloat", "rust_opt": 0, "c_opt": 0, "funcs": [], "extras": [{"kind": "Cold", "tys": [{"S": "I32"}], "seed": 5}]}}
 {"id": "preserve-most-unsupported", "case": {"target": "armeb-linux-soft", "rust_opt": 0, "c_opt": 0, "funcs": [], "extras": [{"kind": "Cold", "tys": [], "seed": 5}]}}
 {"id": "x86-tailcc-aligned-stack", "case": {"target": "i686-linux", "rust_opt": 0, "c_opt": 0, "funcs": [], "extras": [{"kind": "Tail", "tys": [{"Struct": {"f": [{"Vector": ["F64", 16]}]}}, {"Struct": {"f": [{"S": "F64"}]}}], "seed": 5}]}}
@@ -80,3 +80,5 @@
 {"id": "hexagon-variadic-split", "case": {"target": "hexagon-linux", "rust_opt": 0, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"S": "I32"}, {"S": "I32"}, {"S": "I32"}, {"S": "I32"}, {"S": "I32"}, {"S": "U64"}], "ret": null, "seed": 5, "va": [{"S": "I32"}]}]}}
 {"id": "aarch64-windows-variadic-half", "case": {"target": "aarch64-windows", "rust_opt": 2, "c_opt": 2, "funcs": [{"conv": "C", "params": [{"S": "F16"}], "ret": null, "seed": 5, "va": [{"S": "I32"}]}]}}
 {"id": "aarch64-tailcc-stack-size", "case": {"target": "aarch64-linux", "rust_opt": 0, "c_opt": 0, "funcs": [], "extras": [{"kind": "Tail", "tys": [{"Struct": {"f": [{"S": "I64"}, {"S": "I64"}, {"S": "I64"}]}}], "seed": 5}]}}
+{"id": "transparent-union-alignment", "case": {"target": "aarch64-linux", "rust_opt": 0, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"S": "I32"}, {"Transparent": {"inner": {"Struct": {"f": [{"S": "I32"}], "align": 16}}, "zsts": 0, "union": true}}], "ret": null, "seed": 5}]}}
+{"id": "x86_64-avx-union", "case": {"target": "x86_64-linux-avx2", "rust_opt": 0, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"Union": {"f": [{"Vector": ["I32", 16]}], "align": 32}}], "ret": null, "seed": 5}]}}

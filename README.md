@@ -50,6 +50,10 @@ does not notice bugs in the LLVM backends, and target-specific equivalences have
 **Controls.** Every failure is repeated from C to C and from Rust to Rust. That separates
 disagreements between the compilers from bugs in clang or LLVM.
 
+**Audit.** A wrong register can contain the right value by accident, so a program that passes does not
+prove that the compilers agree. `abi-fuzz audit` compares the signatures of the systematic part on the
+executed targets as well, and lists the differences that no known disagreement explains.
+
 **Known disagreements** are listed in `src/known.rs`, with an explanation and whose side the problem
 is on. They are recognised, counted, and mostly avoided by the random generator, so that they do not
 hide other problems. `known-witnesses.jsonl` has a minimal test case for each. `abi-fuzz known`
@@ -109,7 +113,7 @@ The table can show slightly less than `abi-fuzz report`. Generic functions such 
 per architecture, of which `llvm-cov` only counts the best covered one; `report` counts what any of
 them reaches.
 
-The raw data is in `build/abi-fuzz/total.profraw`. It covers one campaign, not all of them; the saved
+The raw data is in `build/abi-fuzz/total.proftext`. It covers one campaign, not all of them; the saved
 corpus is replayed at the start of each.
 
 **To measure other code,** add its path to `SCOPE`, and its crate to `instrument-wrapper.sh` if it is not

@@ -438,7 +438,7 @@ impl Extra {
                     let (ca, cb) = (p.check_first(e, "a0"), p.check_first(e, "a0"));
                     let (cy, cr) = (p.check_ret(e, "y"), p.check_ret(e, "r"));
                     let y = &p.ret_expr;
-                    main!("    let c = #[coroutine] {kind}|mut a0: {t0}| -> {ret} {{ unsafe {{\n{ca}    a0 = yield {y};\n{cb}    {y}\n    }} }};");
+                    main!("    let c = #[coroutine] {kind}|mut a0: {t0}| -> {ret} {{ unsafe {{\n{ca}    let y: {ret} = {y};\n    a0 = yield y;\n{cb}    y\n    }} }};");
                     main!("    let mut c = core::pin::pin!(c);");
                     main!("    if let core::ops::CoroutineState::Yielded(y) = core::ops::Coroutine::resume(c.as_mut(), v0) {{\n{cy}    }}");
                     main!("    if let core::ops::CoroutineState::Complete(r) = core::ops::Coroutine::resume(c.as_mut(), v0) {{\n{cr}    }}");

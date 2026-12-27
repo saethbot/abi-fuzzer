@@ -454,6 +454,14 @@ fn check_solo(tools: &Tools, t: &Target, case: &Case, expect: Expect, dir: &Path
     }
 }
 
+/// Compare the signatures of a case whether or not its target can be executed.
+pub fn compare_ir(tools: &Tools, info: &Info, case: &Case, dir: &Path) -> Result<usize, Kind> {
+    let t = Target::get(&case.target).expect("unknown target in test case");
+    write_sources(&emit::emit(case, t, info, Mode::Cross), dir);
+    let (r, c) = compile_ir(tools, t, case, dir)?;
+    irsig::compare(t, case, &r, &c).map_err(Kind::Signature)
+}
+
 /// Run a case end to end.
 pub fn run(tools: &Tools, info: &Info, case: &Case, dir: &Path, cov: Option<&Global>) -> Outcome {
     let t = Target::get(&case.target).expect("unknown target in test case");
@@ -469,12 +477,9 @@ pub fn run(tools: &Tools, info: &Info, case: &Case, dir: &Path, cov: Option<&Glo
             None => execute(tools, t, &p, dir),
         }
     } else {
-        match compile_ir(tools, t, case, dir) {
+        match compare_ir(tools, info, case, dir) {
+            Ok(n) => (None, n),
             Err(k) => (Some(k), 0),
-            Ok((r, c)) => match irsig::compare(t, case, &r, &c) {
-                Ok(n) => (None, n),
-                Err(f) => (Some(Kind::Signature(f)), 0),
-            },
         }
     };
     // An ICE still flushes counters; a hard crash may not.

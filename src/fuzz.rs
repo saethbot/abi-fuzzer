@@ -201,6 +201,56 @@ pub fn check_witnesses(tools: &Tools, jobs: usize) -> Result<bool, String> {
     Ok(bad.is_empty())
 }
 
+/// Compare the LLVM signatures of the systematic part on targets that are executed as well.
+///
+/// A program can pass by accident, because a register that the callee wrongly looks at happens to
+/// contain a copy of the argument. This lists signatures that differ although no entry in [`KNOWN`]
+/// says so. Not all of them are problems: backends treat many different signatures alike.
+pub fn audit(tools: &Tools, only: &[String], jobs: usize) -> Result<(), String> {
+    let mut work = vec![];
+    for t in TARGETS.iter().filter(|t| t.executes()) {
+        if only.is_empty() || only.iter().any(|o| o == t.name) {
+            let info = std::sync::Arc::new(Info::load(tools, t)?);
+            for c in sweep::programs(t, &info) {
+                work.push((t, info.clone(), c));
+            }
+        }
+    }
+    let next = AtomicUsize::new(0);
+    let found = Mutex::new(BTreeMap::<String, (usize, String)>::new());
+    std::thread::scope(|s| {
+        for id in 0..jobs.min(work.len()) {
+            let (next, found, work) = (&next, &found, &work);
+            s.spawn(move || {
+                let dir = tools.root.join("work").join(format!("a{id}"));
+                std::fs::create_dir_all(&dir).expect("create work directory");
+                while let Some((t, info, c)) = work.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let fails = match run::compare_ir(tools, info, c, &dir) {
+                        Ok(_) => continue,
+                        Err(Kind::Signature(fails)) => fails,
+                        Err(k) => {
+                            found.lock().unwrap().insert(format!("{}: {}", t.name, k.class()), (1, String::new()));
+                            continue;
+                        }
+                    };
+                    for f in fails {
+                        if c.funcs.get(f.func).is_some_and(|f| known::func(t, f)) {
+                            continue;
+                        }
+                        let mut m = found.lock().unwrap();
+                        let key = format!("{} {}: {}", t.name, f.dir, f.path);
+                        m.entry(key).or_insert((0, f.shape)).0 += 1;
+                    }
+                }
+            });
+        }
+    });
+    for (k, (n, shape)) in found.into_inner().unwrap() {
+        println!("{n:4}x {k}\n        {shape}");
+    }
+    Ok(())
+}
+
 pub fn load_corpus(path: &Path) -> Result<Vec<Case>, String> {
     let Ok(text) = std::fs::read_to_string(path) else { return Ok(vec![]) };
     text.lines()
@@ -579,7 +629,7 @@ impl<'a> Fuzzer<'a> {
         }
         self.cov.write_profile(
             &self.tools.root.join("template.profraw"),
-            &self.tools.root.join("total.profraw"),
+            &self.tools.root.join("total.proftext"),
         )
     }
 

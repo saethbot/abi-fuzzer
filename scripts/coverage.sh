@@ -10,10 +10,10 @@ rust=$(cd "$tool/../../.." && pwd)
 root=${ABIFUZZ_ROOT:-$rust/build/abi-fuzz}
 bin=${ABIFUZZ_LLVM_BIN:-$root/llvm/bin}
 die() { echo "coverage.sh: $*" >&2; exit 1; }
-[ -f "$root/total.profraw" ] || die "no coverage in $root; run \`abi-fuzz fuzz\` first"
+[ -f "$root/total.proftext" ] || die "no coverage in $root; run \`abi-fuzz fuzz\` first"
 driver=$(ls "$root"/rust/x86_64-unknown-linux-gnu/stage1/lib/librustc_driver-*.so)
 
-"$bin/llvm-profdata" merge -o "$root/total.profdata" "$root/total.profraw"
+"$bin/llvm-profdata" merge -o "$root/total.profdata" "$root/total.proftext"
 # What counts as ABI code is defined in one place.
 mapfile -t scope < <(sed -n 's/^    "\(compiler\/.*\)",$/\1/p' "$tool/src/cov.rs")
 mapfile -t files < <(cd "$rust" && find "${scope[@]}" -name '*.rs' ! -name tests.rs | sort)

@@ -51,8 +51,20 @@ pub fn build_core(tools: &Tools, t: &Target) -> Result<(), String> {
     let dir = tools.target_dir(t.name);
     let lib = dir.join("sysroot/lib/rustlib").join(t.rust).join("lib");
     std::fs::create_dir_all(&lib).map_err(|e| e.to_string())?;
+    // Metadata can only be read by the exact compiler that wrote it, and each crate only works with
+    // the build of the previous ones that it was compiled against.
+    let age = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let mut newest = age(&tools.driver);
+    let mut up_to_date = |name: &str, src: &Path| {
+        let meta = age(&lib.join(format!("lib{name}-abi.rmeta")));
+        let ok = meta.is_some() && meta >= newest && meta >= age(src);
+        // Whatever comes next is out of date as well if this has to be built now.
+        newest = if ok { meta } else { Some(std::time::SystemTime::now()) };
+        ok
+    };
     // rustc insists on linking `compiler_builtins`. Its functions have C ABIs of their own and would
     // only add noise, so an empty crate stands in for it; `rt.c` has the few routines needed.
+    let src = tools.src.join("rt/compiler_builtins.rs");
     let mut b = Command::new(&tools.rustc);
     b.env("RUSTC_BOOTSTRAP", "1")
         .env("LLVM_PROFILE_FILE", "/dev/null")
@@ -60,20 +72,20 @@ pub fn build_core(tools: &Tools, t: &Target) -> Result<(), String> {
         .args(["--emit=metadata", "-Cpanic=abort", "--cap-lints=allow", "--target", t.rust])
         .args(["-Zforce-unstable-if-unmarked", "-Cmetadata=abi", "-Cextra-filename=-abi"])
         .args(t.rflags)
-        .arg(tools.src.join("rt/compiler_builtins.rs"))
+        .arg(&src)
         .arg("--out-dir")
         .arg(&lib);
-    let o = exec(&mut b, &dir, "builtins", Duration::from_secs(60));
-    if !o.ok() {
-        return Err(format!("compiler_builtins for {}:\n{}", t.name, tail(&o.stderr)));
+    if !up_to_date("compiler_builtins", &src) {
+        let o = exec(&mut b, &dir, "builtins", Duration::from_secs(60));
+        if !o.ok() {
+            return Err(format!("compiler_builtins for {}:\n{}", t.name, tail(&o.stderr)));
+        }
     }
     // Metadata only: with every function inlinable across crates, test programs carry their own copy
     // of whatever they use, and there is no need to generate code for the rest.
     for name in ["core", "alloc"] {
-        let meta = lib.join(format!("lib{name}-abi.rmeta"));
-        // Metadata can only be read by the exact compiler that wrote it.
-        let age = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
-        if age(&meta).is_some_and(|a| age(&tools.driver).is_none_or(|b| a > b)) {
+        let src = tools.src.join(format!("../../../library/{name}/src/lib.rs"));
+        if up_to_date(name, &src) {
             continue;
         }
         let mut c = Command::new(&tools.rustc);
@@ -81,7 +93,7 @@ pub fn build_core(tools: &Tools, t: &Target) -> Result<(), String> {
             .env("LLVM_PROFILE_FILE", "/dev/null")
             .args(["--edition=2024", "--crate-type=rlib", "--emit=metadata"])
             .arg(format!("--crate-name={name}"))
-            .arg(tools.src.join(format!("../../../library/{name}/src/lib.rs")))
+            .arg(&src)
             .args(["--target", t.rust, "--cap-lints=allow", "-Cpanic=abort", "-Copt-level=2"])
             .args(["-Cdebug-assertions=off", "-Zforce-unstable-if-unmarked", "-Zalways-encode-mir"])
             .args(["-Zcross-crate-inline-threshold=always", "-Cmetadata=abi", "-Cextra-filename=-abi"])

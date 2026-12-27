@@ -1,15 +1,15 @@
 //! Coverage feedback from the instrumented rustc.
 //!
-//! The compiler writes an LLVM raw profile on exit. Shelling out to `llvm-profdata` for every
-//! execution would dominate the run time, so the counters are read directly: their position in the
-//! file is fixed for a given compiler binary. Which counters belong to ABI code is worked out once,
-//! from the coverage mapping, by `prepare`.
+//! The compiler writes an LLVM raw profile on exit, which `llvm_profparser` reads. The order of the
+//! functions in it is fixed for a given compiler binary, so a counter is identified by its position.
+//! Which counters belong to ABI code is worked out once, from the coverage mapping, by `prepare`.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
+use llvm_profparser::instrumentation_profile::types::InstrumentationProfile;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -36,110 +36,31 @@ pub fn in_scope(path: &str) -> bool {
     SCOPE.iter().any(|s| path.contains(s))
 }
 
-const HEADER_WORDS: usize = 19;
-const DATA_SIZE: usize = 72;
-const MAGIC: u64 = 0xff6c_7072_6f66_7281;
-
-/// Field offsets for `INSTR_PROF_RAW_VERSION` 11; see `InstrProfData.inc`.
-struct Raw<'a> {
-    bytes: &'a [u8],
-    data: usize,
-    num_data: usize,
-    counters: usize,
-    num_counters: usize,
-    counters_delta: u64,
-    names: usize,
-    names_size: usize,
+fn read_profile(path: &Path) -> Result<InstrumentationProfile, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    llvm_profparser::parse_bytes(&bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn word(b: &[u8], off: usize) -> u64 {
-    u64::from_le_bytes(b[off..off + 8].try_into().unwrap())
-}
-
-impl<'a> Raw<'a> {
-    fn parse(bytes: &'a [u8]) -> Result<Raw<'a>, String> {
-        if bytes.len() < HEADER_WORDS * 8 {
-            return Err("profile is truncated".into());
+/// Write a profile in LLVM's text format, with `counts` instead of the original counters.
+fn text_profile(p: &InstrumentationProfile, mut counts: &[u64]) -> Result<String, String> {
+    let mut out = String::new();
+    for f in p.records() {
+        let (now, rest) = counts.split_at(f.record.counts.len());
+        counts = rest;
+        // Functions that are missing count as not executed.
+        if now.iter().all(|n| *n == 0) {
+            continue;
         }
-        let h: Vec<u64> = (0..HEADER_WORDS).map(|i| word(bytes, i * 8)).collect();
-        if h[0] != MAGIC {
-            return Err("not a 64-bit little-endian raw profile".into());
-        }
-        // The low 56 bits are the version, the rest are variant flags.
-        if h[1] & 0x00ff_ffff_ffff_ffff != 11 {
-            return Err(format!("raw profile version {} is not supported", h[1] & 0xff));
-        }
-        let us = |i: usize| h[i] as usize;
-        let data = HEADER_WORDS * 8 + us(2);
-        let counters = data + us(3) * DATA_SIZE + us(4);
-        let names = counters + us(5) * 8 + us(6) + us(7) + us(8) + us(9) * 8 + us(10);
-        if names + us(12) > bytes.len() {
-            return Err("profile layout does not match the file size".into());
-        }
-        Ok(Raw {
-            bytes,
-            data,
-            num_data: us(3),
-            counters,
-            num_counters: us(5),
-            counters_delta: h[13],
-            names,
-            names_size: us(12),
-        })
-    }
-
-    /// `(md5 of function name, first counter index, number of counters)` for each function.
-    fn functions(&self) -> impl Iterator<Item = (u64, usize, usize)> + '_ {
-        (0..self.num_data).map(|i| {
-            let rec = self.data + i * DATA_SIZE;
-            // Counter pointers are relative to their own record.
-            let rel = word(self.bytes, rec + 16)
-                .wrapping_sub(self.counters_delta)
-                .wrapping_add((i * DATA_SIZE) as u64);
-            let n = u32::from_le_bytes(self.bytes[rec + 56..rec + 60].try_into().unwrap());
-            (word(self.bytes, rec), rel as usize / 8, n as usize)
-        })
-    }
-
-    fn names(&self) -> Result<Vec<String>, String> {
-        let mut out = vec![];
-        let mut b = &self.bytes[self.names..self.names + self.names_size];
-        let uleb = |b: &mut &[u8]| {
-            let (mut v, mut shift) = (0usize, 0);
-            loop {
-                let x = b[0];
-                *b = &b[1..];
-                v |= ((x & 0x7f) as usize) << shift;
-                shift += 7;
-                if x & 0x80 == 0 {
-                    return v;
-                }
-            }
+        let (Some(name), Some(hash)) = (&f.name, f.hash) else {
+            return Err("a function in the profile has no name".into());
         };
-        while !b.is_empty() {
-            if b[0] == 0 {
-                b = &b[1..]; // padding between modules
-                continue;
-            }
-            let raw = uleb(&mut b);
-            let packed = uleb(&mut b);
-            let text = if packed == 0 {
-                let t = b[..raw].to_vec();
-                b = &b[raw..];
-                t
-            } else {
-                use std::io::Read;
-                let mut t = Vec::with_capacity(raw);
-                flate2::read::ZlibDecoder::new(&b[..packed])
-                    .read_to_end(&mut t)
-                    .map_err(|e| format!("profile names: {e}"))?;
-                b = &b[packed..];
-                t
-            };
-            out.extend(String::from_utf8_lossy(&text).split('\u{1}').map(str::to_string));
+        out += &format!("{name}\n{hash}\n{}\n", now.len());
+        for n in now {
+            out += &format!("{n}\n");
         }
-        Ok(out)
+        out.push('\n');
     }
+    Ok(out)
 }
 
 /// Which counters to watch. Stored on disk next to the compiler it was derived from.
@@ -185,8 +106,7 @@ fn merge(tools: &Tools, raw: &Path, out: &Path) -> Result<(), String> {
 impl CovMap {
     /// Derive the map from any profile written by the compiler.
     pub fn build(tools: &Tools, sample: &Path) -> Result<CovMap, String> {
-        let bytes = std::fs::read(sample).map_err(|e| format!("{}: {e}", sample.display()))?;
-        let raw = Raw::parse(&bytes)?;
+        let raw = read_profile(sample)?;
         let profdata = sample.with_extension("profdata");
         merge(tools, sample, &profdata)?;
         let json = export(tools, &profdata)?;
@@ -200,30 +120,26 @@ impl CovMap {
                 file_of.insert(name.to_string(), short(file));
             }
         }
-        let by_hash: HashMap<u64, String> = raw
-            .names()?
-            .into_iter()
-            .map(|n| (u64::from_le_bytes(md5::compute(&n).0[..8].try_into().unwrap()), n))
-            .collect();
         let mut files: Vec<String> = file_of.values().cloned().collect();
         files.sort();
         files.dedup();
         let mut watch = vec![];
-        for (hash, first, n) in raw.functions() {
-            let Some(name) = by_hash.get(&hash) else { continue };
+        let mut num_counters = 0;
+        for f in raw.records() {
+            let first = num_counters;
+            num_counters += f.record.counts.len();
+            let Some(name) = f.name() else { continue };
             // Local symbols are recorded as `file;name`.
             let bare = name.rsplit(';').next().unwrap();
             if let Some(file) = file_of.get(name).or_else(|| file_of.get(bare)) {
                 let fi = files.binary_search(file).unwrap() as u16;
-                assert!(first + n <= raw.num_counters, "bad counter range for {name}");
-                watch.extend((first..first + n).map(|i| (i as u32, fi)));
+                watch.extend((first..num_counters).map(|i| (i as u32, fi)));
             }
         }
-        watch.sort();
         if watch.is_empty() {
             return Err("no ABI code found in the coverage mapping".into());
         }
-        Ok(CovMap { num_counters: raw.num_counters, watch, files })
+        Ok(CovMap { num_counters, watch, files })
     }
 }
 
@@ -280,20 +196,19 @@ impl Global {
     }
 
     pub fn read(&self, path: &Path) -> Result<Trace, String> {
-        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let raw = Raw::parse(&bytes)?;
-        if raw.num_counters != self.map.num_counters {
+        let raw = read_profile(path)?;
+        let counts: Vec<u64> =
+            raw.records().iter().flat_map(|f| &f.record.counts).copied().collect();
+        if counts.len() != self.map.num_counters {
             return Err("the compiler changed since `prepare`; run it again".into());
         }
-        let at = |i: usize| word(raw.bytes, raw.counters + i * 8);
-        for (i, s) in self.sum.iter().enumerate() {
-            let n = at(i);
-            if n != 0 {
-                s.fetch_add(n, Ordering::Relaxed);
+        for (s, n) in self.sum.iter().zip(&counts) {
+            if *n != 0 {
+                s.fetch_add(*n, Ordering::Relaxed);
             }
         }
         let hits = self.map.watch.iter().enumerate().filter_map(|(k, (i, _))| {
-            let b = bucket(at(*i as usize));
+            let b = bucket(counts[*i as usize]);
             (b != 0).then_some((k as u32, b))
         });
         Ok(Trace { hits: hits.collect() })
@@ -314,15 +229,11 @@ impl Global {
         self.any.iter().filter(|a| a.load(Ordering::Relaxed) != 0).count()
     }
 
-    /// Write the accumulated counters as a raw profile, by patching them into `template`.
-    pub fn write_profile(&self, template: &Path, out: &Path) -> Result<(), String> {
-        let mut bytes = std::fs::read(template).map_err(|e| e.to_string())?;
-        let off = Raw::parse(&bytes)?.counters;
-        for (i, s) in self.sum.iter().enumerate() {
-            let n = s.load(Ordering::Relaxed);
-            bytes[off + i * 8..off + i * 8 + 8].copy_from_slice(&n.to_le_bytes());
-        }
-        std::fs::write(out, bytes).map_err(|e| e.to_string())
+    /// Write the accumulated counters as a profile. `sample` is any profile of the same compiler.
+    pub fn write_profile(&self, sample: &Path, out: &Path) -> Result<(), String> {
+        let sum: Vec<u64> = self.sum.iter().map(|s| s.load(Ordering::Relaxed)).collect();
+        let text = text_profile(&read_profile(sample)?, &sum)?;
+        std::fs::write(out, text).map_err(|e| e.to_string())
     }
 }
 
@@ -501,6 +412,20 @@ impl Allowlist {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_profiles() {
+        let text = "a.rs;f\n7\n2\n1\n0\n\nunused\n8\n1\n0\n\ng\n9\n1\n5\n\n";
+        let p = llvm_profparser::parse_bytes(text.as_bytes()).unwrap();
+        let counts = |p: &InstrumentationProfile| {
+            let f = |name| p.get_record(name).map(|r| (r.hash.unwrap(), r.counts().to_vec()));
+            [f("a.rs;f"), f("unused"), f("g")]
+        };
+        assert_eq!(counts(&p), [Some((7, vec![1, 0])), Some((8, vec![0])), Some((9, vec![5]))]);
+        let new = text_profile(&p, &[0, 3, 0, 1 << 40]).unwrap();
+        let new = llvm_profparser::parse_bytes(new.as_bytes()).unwrap();
+        assert_eq!(counts(&new), [Some((7, vec![0, 3])), None, Some((9, vec![1 << 40]))]);
+    }
 
     #[test]
     fn allowlist() {

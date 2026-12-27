@@ -32,6 +32,8 @@ commands:
   fuzz [--seconds N] [--seed N] [--corpus FILE]
                        fuzz, then save the corpus, the findings and the coverage
   known                check that every known disagreement still fails as described
+  audit                list signatures that differ on targets where programs are executed, and that
+                       no known disagreement explains
   report               show which ABI code the last run did not reach
   run FILE [--emit DIR]
                        run a single test case or finding (JSON)
@@ -80,7 +82,7 @@ fn parse() -> Result<Args, String> {
 }
 
 fn report(tools: &Tools) -> Result<bool, String> {
-    let r = cov::report(tools, &tools.root.join("total.profraw"))?;
+    let r = cov::report(tools, &tools.root.join("total.proftext"))?;
     let allow = cov::Allowlist::load(&tools.src.join("expected-uncovered.txt"))?;
     println!("\nregion coverage of rustc's ABI code:");
     let (mut c, mut n) = (0, 0);
@@ -176,6 +178,7 @@ fn main_() -> Result<bool, String> {
         }
         "report" => report(&tools),
         "known" => fuzz::check_witnesses(&tools, a.jobs),
+        "audit" => fuzz::audit(&tools, &a.targets, a.jobs).map(|()| true),
         "run" => {
             let path = a.rest.get(1).ok_or(USAGE)?;
             let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;

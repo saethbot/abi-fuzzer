@@ -572,7 +572,7 @@ fn normalize(sig: &mut Sig, t: &Target) {
             }
         }
     }
-    if t.file == "loongarch" {
+    if matches!(t.file, "loongarch" | "aarch64") {
         // `half` and `bfloat` are both simply the low 16 bits of a floating-point register.
         for s in sig.ret.iter_mut().chain(&mut sig.params).filter(|s| s.ty == "bfloat") {
             s.ty = "half".into();

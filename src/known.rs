@@ -15,7 +15,7 @@ use crate::case::{Case, Func};
 use crate::extra::X;
 use crate::run::Kind;
 use crate::target::{Conv, Target};
-use crate::ty::{ERepr, Sc, Ty};
+use crate::ty::{Agg, ERepr, Sc, Ty};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord)]
 pub enum Side {
@@ -170,6 +170,17 @@ fn narrow(t: &Ty, below: u32) -> bool {
 
 fn all(f: &Func) -> impl Iterator<Item = &Ty> {
     f.params.iter().chain(&f.ret).chain(f.va.iter().flatten())
+}
+
+fn args(f: &Func) -> impl Iterator<Item = &Ty> {
+    f.params.iter().chain(f.va.iter().flatten())
+}
+
+/// Whether a struct is only aligned to `align` or more because it says so, and not due to its fields.
+fn over_aligned(t: &Ty, align: u32) -> bool {
+    let (Ty::Struct(g) | Ty::Union(g)) = t.peel() else { return false };
+    let own = |g: &Agg| Ty::Struct(Agg { align: None, ..g.clone() }).layout(4).1;
+    g.align.is_some_and(|a| a as u32 >= align) && own(g) < align
 }
 
 fn empty(t: &Ty) -> bool {
@@ -636,6 +647,28 @@ pub const KNOWN: &[Known] = &[
                 && all(f).any(|p| p.layout(8).0 > 8 || p.is_agg() || scalar(p).is_none())
         },
     ),
+    known(
+        "transparent-union-alignment",
+        Rustc,
+        "the AAPCS ignores the explicit alignment of a struct when it assigns registers, but for a \
+         `repr(transparent)` union around such a struct rustc does not. `layout_of_union` sets \
+         `unadjusted_abi_align` to the alignment of the field, whereas `univariant` looks through \
+         transparent wrappers",
+        |t, f| {
+            let (aapcs, reg) = match t.file {
+                "aarch64" => (matches!(t.name, "aarch64-linux" | "aarch64_be-linux"), 16),
+                "arm" => (t.name != "armv7k-watchos", 8),
+                _ => (false, 0),
+            };
+            let union = |mut t: &Ty| {
+                while let Ty::Transparent { inner, union: false, .. } = t {
+                    t = inner;
+                }
+                matches!(t, Ty::Transparent { .. })
+            };
+            aapcs && args(f).any(|p| union(p) && over_aligned(p, reg))
+        },
+    ),
     // ---- on purpose ----
     known(
         "sparc64-complex-small-int",
@@ -728,15 +761,6 @@ pub const KNOWN: &[Known] = &[
                 })
             })
         },
-    ),
-    known(
-        "arm-explicit-alignment",
-        Unspecified,
-        "a struct with an explicit alignment: clang ignores the explicit part, as the AAPCS says, \
-         in fewer cases than rustc (not for the AArch64 soft-float ABI, nor inside other types)",
-        |t, f| (t.name == "aarch64-softfloat" || t.file == "arm") && f.params.iter().any(|p| p.any(&|t| {
-            matches!(t, Ty::Struct(g) | Ty::Union(g) if g.align.is_some_and(|a| a >= 8))
-        })),
     ),
     known(
         "x86-union-expansion",
@@ -838,6 +862,36 @@ pub const KNOWN: &[Known] = &[
         |t, f| t.file == "amdgpu" && all(f).any(|p| narrow(p, 4)),
     ),
     // ---- LLVM ----
+    known(
+        "aarch64-softfloat-explicit-alignment",
+        Llvm,
+        "the AAPCS ignores the explicit alignment of a struct when it assigns registers, but clang \
+         only does so for the hard-float ABI: `classifyArgumentType` compares with \
+         `AArch64ABIKind::AAPCS`, and not with `AAPCSSoft`",
+        |t, f| t.name == "aarch64-softfloat" && args(f).any(|p| over_aligned(p, 16)),
+    ),
+    known(
+        "x86_64-avx-union",
+        Llvm,
+        "a union of 16-byte vectors that is made larger by its alignment: its upper half has no \
+         class, so the psABI (3.2.3, 5c) puts it in memory, like rustc does. Clang only keeps track \
+         of 16 bytes and passes it in a YMM or ZMM register. For structs it checks for this, but \
+         not for unions, see `X86_64ABIInfo::classify`",
+        |t, f| {
+            let max = if t.name == "x86_64-linux-avx512" { 64 } else { 32 };
+            let sse = |t: &Ty| has_vector(t) || has(t, &[Sc::F128]);
+            let hit = |t: &Ty| match t {
+                Ty::Union(g) => {
+                    let largest = g.f.iter().map(|f| f.layout(8).0).max().unwrap_or(0);
+                    let size = t.layout(8).0;
+                    largest >= 16 && largest < size && size <= max && g.f.iter().any(sse)
+                }
+                _ => false,
+            };
+            matches!(t.name, "x86_64-linux-avx2" | "x86_64-linux-avx512")
+                && all(f).any(|t| t.any(&hit))
+        },
+    ),
     known_extra(
         "preserve-most-return",
         Llvm,
@@ -1156,8 +1210,9 @@ pub fn predicted<'a>(t: &'a Target, case: &'a Case) -> impl Iterator<Item = &'st
 fn affects(k: &Known, t: &Target, case: &Case, blame: &dyn Fn(usize) -> bool) -> bool {
     case.funcs.iter().enumerate().any(|(i, f)| blame(i) && (k.func)(t, f))
         || case.extras.iter().enumerate().any(|(i, x)| blame(1000 + i) && (k.extra)(t, x.kind))
-        // The layout of a type does not depend on what is done with it.
-        || matches!(k.symptom, Symptom::Layout | Symptom::LayoutOrValues)
+        // The layout of a type does not depend on what is done with it, and rustc's panics say where
+        // they come from, so it does not matter either which construct leads there.
+        || matches!(k.symptom, Symptom::Layout | Symptom::LayoutOrValues | Symptom::Ice(_))
             && case.extras.iter().any(|x| {
                 let params = x.tys.clone();
                 let (va, va_fwd, via_ptr) = (None, false, false);

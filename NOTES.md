@@ -58,6 +58,11 @@ including ones where they are not supported and therefore fail.
   `[u64; 5]` in a struct. All of `S` arrives wrong, in both directions. `compute_ret_abi` in
   `callconv/sparc64.rs` passes `&mut 0` as the argument position, so the register for the hidden
   return pointer is not counted.
+- **`transparent-union-alignment`:** with `#[repr(C, align(16))] struct S(i32)`, the AAPCS ignores the
+  explicit alignment, and rustc does so for `S`, but not for `#[repr(transparent)] union U { s: S }`.
+  Such a union arrives wrong on aarch64-linux and on 32-bit Arm, if an odd number of registers is in
+  use before it. `layout_of_union` in `compiler/rustc_abi/src/layout.rs` lacks the special case for
+  `unadjusted_abi_align` that `univariant` has. Needs the unstable `transparent_unions`.
 - `mips64-missing-extension`, `riscv-loongarch-stack-extension`: narrow integers are not extended.
 - `riscv-loongarch-float-pointer-pair`: `struct { float; void * }`.
 - `x86-fastcall-i64`, `x86-fastcall-small-struct`: registers are counted differently.
@@ -79,5 +84,11 @@ Entries marked `Deliberate` or `Unspecified` are not rustc bugs, and `Llvm` ones
   compare assembly before believing it. 32-bit PowerPC `byval`, for example, is just a pointer.
 - A construct whose programs never compile looks like one that never fails. Trait objects were not
   tested at all for a while because of that; now a campaign fails if programs are rejected.
+- A program can pass by accident: with AVX, clang looked for a union in `ymm0` that rustc had put on
+  the stack, and found it there because the caller had just copied it through that register. Whether
+  this happened depended on the element type. `abi-fuzz audit` looks for such cases by comparing
+  signatures on targets that are executed.
+- An entry in `known.rs` that lumps different causes together hides bugs. `arm-explicit-alignment`
+  covered both a clang quirk on aarch64-softfloat and `transparent-union-alignment` on 32-bit Arm.
 - The GitHub repository uses SHA-256, so a local one needs `git init --object-format=sha256`.
 - Crashing test programs used to leave gigabytes of core dumps; `disable_core_dumps` prevents that.

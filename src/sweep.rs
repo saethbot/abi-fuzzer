@@ -85,6 +85,8 @@ fn shapes(l: &Ty) -> Vec<Ty> {
         transparent(l, false),
         transparent(l, true),
         transparent(&st(&[l]), true),
+        transparent(&Ty::Struct(Agg { align: Some(16), ..agg(vec![l.clone()]) }), true),
+        Ty::Union(Agg { align: Some(32), ..agg(vec![l.clone()]) }),
         st(&[&transparent(l, true), l]),
         st(&[&st(&[]), l]),
         Ty::Data(ERepr::C, vec![vec![l.clone()], vec![i8.clone()]]),
@@ -101,6 +103,13 @@ fn funcs(t: &Target, p: &Palette) -> Vec<Func> {
     let ok = |t: &Ty| t.allowed(p) && t.layout(8).0 <= MAX_SIZE && t.leaves() <= 40;
     let plain = |conv, t: &Ty| func(conv, vec![t.clone(), i32.clone(), t.clone()], Some(t.clone()));
     let mut out = vec![];
+    // Alignments that are not the natural one, with an odd number of registers in use.
+    for a in [8, 16] {
+        let s = Ty::Struct(Agg { align: Some(a), ..agg(vec![i32.clone()]) });
+        for s in [transparent(&s, false), transparent(&s, true), st(&[&s]), s] {
+            out.push(func(Conv::C, vec![i32.clone(), s.clone(), i32.clone(), s], None));
+        }
+    }
     for align in [None, Some(16)] {
         let e = Ty::Struct(Agg { align, ..Agg::default() });
         out.push(plain(Conv::C, &e));
