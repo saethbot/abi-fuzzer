@@ -15,7 +15,7 @@ clang can pass types back and forth correctly**. Findings are to be reported, no
 - 5563 of 5727 regions of ABI code are covered (97.1%). Of the others, 92 can only panic, and
   `expected-uncovered.txt` gives a reason for the remaining 72.
 
-All 95 entries of `src/known.rs` have a witness that still fails as described (`abi-fuzz known`).
+All 97 entries of `src/known.rs` have a witness that still fails as described (`abi-fuzz known`).
 Everything that these found has been explained or fixed as well:
 
 | Run on 2026-12-27 | Programs | New findings |
@@ -25,6 +25,7 @@ Everything that these found has been explained or fixed as well:
 | Campaign, 1500 s, seed 61 | 130025 | 3 |
 | Campaign, 240 s, seed 71 | 19915 | 0 |
 | Audit, 300 s, seed 9 | 44032 | 0 |
+| Campaign, 2700 s, seed 81 | 263804 | 11 |
 
 52 of the 68 targets are executed. These 16 are only compared by their LLVM signatures: arm64ec-windows,
 amdgcn, armv7k-watchos, avr, bpf, csky-linux, i686-darwin, loongarch32-none, msp430, nvptx64,
@@ -96,6 +97,8 @@ including ones where they are not supported and therefore fail.
   `amdgcn-aggregates`: a known gap, see the FIXME in `callconv/amdgpu.rs`.
 - `powerpc-small-struct-return`: the BSDs and other 32-bit PowerPC ELF targets except Linux. Seen in
   the IR and in clang's source (`PPC32TargetCodeGenInfo::isStructReturnInRegABI`), not executed.
+- `enum-scalar-alignment`: `#[repr(i64)] enum E { A(Z) }` with `#[repr(align(8))] struct Z;` on 32-bit x86
+  fails an assertion about layouts, if rustc was built with debug assertions.
 - ICEs: `nvptx-overaligned`, `xtensa-unsized`, `llvm-intrinsic-elementtype` (SIGSEGV).
 
 For clang and LLVM:
@@ -104,9 +107,11 @@ For clang and LLVM:
   struct or as a `_Complex double`, belongs in `xmm0` and `xmm1`. GCC 16.2.1 and rustc do that, clang
   puts the first half in `rdi`. An assertion in `GetX86_64ByValArgumentPair` would catch it, but
   release builds have none.
-- **`sparc64-float-before-aligned`:** `void f(float, struct S)` on sparc64-linux, where `S` is aligned to 16
-  bytes, for example `struct { __int128 i; }`. Clang does not count the `float` as an argument slot
-  (`Size / 64` in `SparcV9ABIInfo::classifyType`) and does not skip one to align `S`.
+- **`sparc64-slot-count`:** `void f(float, struct S)` on sparc64-linux, where `S` is aligned to 16 bytes,
+  for example `struct { __int128 i; }`. Clang does not count the `float` as an argument slot (`Size / 64`
+  in `SparcV9ABIInfo::classifyType`) and does not skip one to align `S`. With `void f(int, __int128,
+  struct S)`, it skips one too many, because it does not count the one that LLVM skips for the `__int128`.
+- `hexagon-variadic-empty`: `va_arg` for empty structs, which are not passed.
 - `x86_64-softfloat-register-count`: without SSE, LLVM passes floats in integer registers, but clang does
   not expect that, and is not even consistent with itself as a result. GCC passes them on the stack.
 - `x86_64-avx-union`, `aarch64-darwin-variadic-vector-struct`, `mips-empty-struct-alignment`, and
@@ -120,11 +125,11 @@ For clang and LLVM:
   before the call (`preserve-most-return`).
 - **`vectorcall-tail-call`:** `clang -O2` crashes on x86-64 Linux with `struct S { long a[3]; };
   __attribute__((vectorcall)) int g(struct S); int f(struct S *s) { return g(*s); }`.
-- Two miscompilations on M68k, not related to ABIs. To zero-extend a `u16` in `%a1`, it emits
-  `and.l #65535, %d1` at `-O0`, which is a different register. And between a comparison and the branch
-  that uses its flags, there can be a register copy, which on this architecture sets the flags. This
-  happens at `-O1` as well, for example in `let x = [a != 0, b != 0, c != 0]` with volatile `u64`s. The
-  fuzzer therefore uses at least `-O1` there (`Target::opt`) and creates `bool`s without comparisons.
+- Two miscompilations on M68k, not related to ABIs, at all optimisation levels. If a 16-bit integer is in
+  an address register, the wrong register is extended: `move.l %d0, %a0; ext.l %d0`, and then `%a0` is
+  used. And between a comparison and the branch that uses its flags, there can be a register copy, which
+  on this architecture sets the flags. If values arrive wrong on m68k, the fuzzer therefore compares the
+  LLVM signatures. If they are the same, it blames `m68k-miscompilation` instead of reporting a finding.
 
 Unless it says otherwise, what the entries say about GCC and MSVC is from memory, and neither was run.
 
@@ -158,6 +163,8 @@ Entries marked `Deliberate` or `Unspecified` are not rustc bugs, and `Llvm` ones
   this happened depended on the element type. `abi-fuzz audit` looks for such cases by comparing
   signatures on targets that are executed. To check that it works, disable the entry for this union:
   the audit has to report it.
+- "It fails at some optimisation levels only, so it is a miscompilation" does not work as a rule: the
+  ones on m68k fail at all levels.
 - For a while, `gpu-and-micro-aggregates` covered six targets with one explanation and blamed rustc for
   all of them. That was wrong for three: on nvptx64 there is no disagreement about aggregates, since
   the PTX is the same; clang has no ABI for Xtensa; and LLVM cannot pass large structs on BPF. An

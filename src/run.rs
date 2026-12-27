@@ -37,6 +37,9 @@ pub enum Kind {
         got: usize,
         want: usize,
     },
+    /// These checks failed on a target with an unreliable LLVM backend, but the LLVM signatures are
+    /// the same, so the reason is neither in rustc's nor in clang's ABI code.
+    Miscompiled(Vec<Fail>),
     /// The LLVM signatures differ (targets that cannot be executed).
     Signature(Vec<Fail>),
     /// rustc accepted something it should have rejected, or the other way around.
@@ -70,7 +73,7 @@ impl Kind {
 
     pub fn fails(&self) -> &[Fail] {
         match self {
-            Kind::Mismatch(f) | Kind::Crash(_, f) | Kind::Signature(f) => f,
+            Kind::Mismatch(f) | Kind::Crash(_, f) | Kind::Signature(f) | Kind::Miscompiled(f) => f,
             _ => &[],
         }
     }
@@ -89,6 +92,7 @@ impl Kind {
                 let layout = f.first().is_some_and(|f| f.dir == "Layout");
                 if layout { "layout".into() } else { "disagreement".into() }
             }
+            Kind::Miscompiled(_) => "miscompiled".into(),
             Kind::Incomplete { .. } => "incomplete".into(),
             Kind::TooLarge => "too large".into(),
             Kind::Unexpected(m) => format!("unexpected: {}", first(m)),
@@ -496,6 +500,15 @@ pub fn compare_ir(tools: &Tools, info: &Info, case: &Case, dir: &Path) -> Result
     irsig::compare(t, case, &r, &c).map_err(Kind::Signature)
 }
 
+/// Do rustc and clang agree about all functions of a case, going by the LLVM signatures?
+fn same_signatures(tools: &Tools, info: &Info, case: &Case, dir: &Path) -> bool {
+    let mut case = case.clone();
+    case.extras.clear();
+    // Only direct calls can be compared.
+    case.funcs.iter_mut().for_each(|f| f.via_ptr = false);
+    case.funcs.is_empty() || compare_ir(tools, info, &case, dir).is_ok()
+}
+
 /// Run a case end to end.
 pub fn run(tools: &Tools, info: &Info, case: &Case, dir: &Path, cov: Option<&Global>) -> Outcome {
     let t = Target::get(&case.target).expect("unknown target in test case");
@@ -518,6 +531,16 @@ pub fn run(tools: &Tools, info: &Info, case: &Case, dir: &Path, cov: Option<&Glo
     };
     // An ICE still flushes counters; a hard crash may not.
     let trace = cov.and_then(|g| g.read(&dir.join("cov.profraw")).ok());
+    let kind = match kind {
+        Some(Kind::Mismatch(f) | Kind::Crash(_, f))
+            if t.file == "m68k"
+                && f.first().is_none_or(|f| f.dir != "Layout")
+                && same_signatures(tools, info, case, dir) =>
+        {
+            Some(Kind::Miscompiled(f))
+        }
+        k => k,
+    };
     Outcome { kind, trace, passed }
 }
 

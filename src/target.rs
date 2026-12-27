@@ -173,7 +173,7 @@ pub const TARGETS: &[Target] = &[
         rflags: &["-Ccode-model=small"],
         cflags: &["-msoft-float", "-mno-sse", "-mno-mmx", "-mno-80387", "-mno-red-zone"],
         run: Native,
-        ..t("x86_64-softfloat", "x86_64-unknown-none", "x86_64-unknown-none-elf", "x86_win64")
+        ..t("x86_64-softfloat", "x86_64-unknown-none", "x86_64-unknown-none-elf", "x86_64")
     },
     Target {
         convs: X64,

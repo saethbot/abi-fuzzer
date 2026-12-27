@@ -58,10 +58,6 @@ but only on x86, where it returns earlier.
 Only for custom targets, and it panics right after.
   mir/va_arg.rs | Arch::Other(ref arch) => { >> std::assert_matches!(stability, CVariadicStatus::Unstable { .. });
 
-Whether an argument is `inreg` follows from its own layout and the arguments before it, and all of
-these have been compared already.
-  callconv/mod.rs | { >> return false;
-
 Extension follows from the primitive type and the arguments before it, and all of these have been
 compared already. (A union of a `bool` counts as a `u8`, see `Scalar::to_union`.)
   callconv/mod.rs | if self.arg_ext != other.arg_ext { >> return false;

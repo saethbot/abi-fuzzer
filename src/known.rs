@@ -55,6 +55,8 @@ pub enum Symptom {
     Ice(&'static str),
     /// Either compiler is killed by a signal.
     Crash,
+    /// Values arrive wrong although both sides have the same LLVM signature.
+    Miscompiled,
     /// The linker cannot find a symbol, because the two sides decorate its name differently.
     Symbol,
 }
@@ -70,6 +72,8 @@ impl Symptom {
             (Symptom::Symbol, Kind::LinkError(e)) => e.contains("undefined symbol"),
             (_, Kind::RustIce(_) | Kind::LinkError(_) | Kind::Unexpected(_)) => false,
             (_, Kind::ClangCrash(_)) => false,
+            (s, Kind::Miscompiled(_)) => s == Symptom::Miscompiled,
+            (Symptom::Miscompiled, _) => false,
             (Symptom::Ice(_) | Symptom::Crash | Symptom::Symbol, _) => false,
             (Symptom::Layout, k) => k.class() == "layout",
             (Symptom::LayoutOrValues, _) => true,
@@ -495,6 +499,25 @@ pub const KNOWN: &[Known] = &[
         },
     ),
     known(
+        "hexagon-variadic-empty",
+        Llvm,
+        "clang does not pass empty structs, but its `va_arg` moves on to the next word or multiple of \
+         the alignment for them. C to C only works if the stack happens to be aligned",
+        |t, f| t.file == "hexagon" && f.va.iter().flatten().any(empty),
+    ),
+    symptom(
+        Symptom::Ice("alignment mismatch between ABI and layout"),
+        known(
+            "enum-scalar-alignment",
+            Rustc,
+            "an enum that is as large as its tag is treated as an integer, even if a variant contains \
+             an empty struct with a larger alignment than integers of this size have. An example for \
+             32-bit x86 is `#[repr(i64)] enum E { A(Z) }` with `#[repr(align(8))] struct Z;`. Only \
+             compilers with debug assertions check this",
+            |_, f| all(f).any(|t| t.any(&|t| matches!(t, Ty::Data(..)))),
+        ),
+    ),
+    known(
         "hexagon-variadic-split",
         Llvm,
         "a 64-bit named argument that does not fit into the last register goes on the stack. LLVM's \
@@ -751,14 +774,17 @@ pub const KNOWN: &[Known] = &[
         },
     ),
     known(
-        "sparc64-float-before-aligned",
+        "sparc64-slot-count",
         Llvm,
         "structs that are aligned to 16 bytes go in an even-numbered slot. To know how many slots are in \
-         use, `SparcV9ABIInfo::classifyType` in clang adds up `Size / 64`, which is 0 for a `float`. rustc \
-         rounds up. (GCC was not available for sparc64)",
+         use, `SparcV9ABIInfo::classifyType` in clang adds up `Size / 64` for scalars. That is 0 for a \
+         `float`, and does not include the slot that LLVM skips before an `i128` or `f128`. rustc takes \
+         care of both. (GCC was not available for sparc64)",
         |t, f| {
-            let mut floats = f.params.iter().skip_while(|p| scalar(p) != Some(Sc::F32));
-            t.file == "sparc64" && floats.any(|p| p.is_agg() && !empty(p) && p.layout(8).1 >= 16)
+            let odd = [Sc::F32, Sc::I128, Sc::U128, Sc::F128];
+            let mut rest =
+                f.params.iter().skip_while(|p| scalar(p).is_none_or(|s| !odd.contains(&s)));
+            t.file == "sparc64" && rest.any(|p| p.is_agg() && !empty(p) && p.layout(8).1 >= 16)
         },
     ),
     known(
@@ -999,18 +1025,18 @@ pub const KNOWN: &[Known] = &[
     known(
         "x86_64-avx-union",
         Llvm,
-        "a union of 16-byte vectors that is made larger by its alignment: its upper half has no \
-         class, so the psABI (3.2.3, 5c) puts it in memory, like rustc does. Clang only keeps track \
-         of 16 bytes and passes it in a YMM or ZMM register. For structs it checks for this, but \
-         not for unions, see `X86_64ABIInfo::classify`",
+        "a union of 16-byte vectors, or of arrays of them, that is larger than 16 bytes: its upper \
+         half has no class of its own, so the psABI (3.2.3, 5c) puts it in memory, like rustc does. \
+         Clang only keeps track of 16 bytes and passes it in a YMM or ZMM register. For structs it \
+         checks for this, but not for unions, see `X86_64ABIInfo::classify`",
         |t, f| {
             let max = if t.name == "x86_64-linux-avx512" { 64 } else { 32 };
             let sse = |t: &Ty| has_vector(t) || has(t, &[Sc::F128]);
             let hit = |t: &Ty| match t {
                 Ty::Union(g) => {
-                    let largest = g.f.iter().map(|f| f.layout(8).0).max().unwrap_or(0);
                     let size = t.layout(8).0;
-                    largest >= 16 && largest < size && size <= max && g.f.iter().any(sse)
+                    let full = |f: &Ty| matches!(f.peel(), Ty::Vector(..)) && f.layout(8).0 == size;
+                    size > 16 && size <= max && g.f.iter().any(sse) && !g.f.iter().any(full)
                 }
                 _ => false,
             };
@@ -1183,15 +1209,20 @@ pub const KNOWN: &[Known] = &[
             },
         ),
     ),
-    only(
-        |_, a| has(a, &[Sc::I16]),
-        known(
-            "m68k-sign-extension",
-            Llvm,
-            "with optimisation, LLVM loses the sign extension of 16-bit integers loaded from memory",
-            |t, f| t.file == "m68k" && all(f).any(|t| has(t, &[Sc::I16])),
-        ),
-    ),
+    Known {
+        extra: |t, _| t.file == "m68k",
+        ..symptom(
+            Symptom::Miscompiled,
+            known(
+                "m68k-miscompilation",
+                Llvm,
+                "LLVM's M68k backend extends the wrong register if a 16-bit integer is in an address \
+                 register, and puts copies, which set the flags, between a comparison and the branch \
+                 that depends on it. See NOTES.md",
+                |t, _| t.file == "m68k",
+            ),
+        )
+    },
     symptom(
         Symptom::Crash,
         known(
@@ -1314,11 +1345,11 @@ pub const KNOWN: &[Known] = &[
 
 /// Is `f` known to fail in some way?
 pub fn func(t: &Target, f: &Func) -> bool {
-    KNOWN.iter().any(|k| (k.func)(t, f))
+    KNOWN.iter().any(|k| k.symptom != Symptom::Miscompiled && (k.func)(t, f))
 }
 
 pub fn extra(t: &Target, x: X) -> bool {
-    KNOWN.iter().any(|k| (k.extra)(t, x))
+    KNOWN.iter().any(|k| k.symptom != Symptom::Miscompiled && (k.extra)(t, x))
 }
 
 /// The type of the argument that a failed check is about: `a1.f0` is in the second one.
@@ -1362,7 +1393,7 @@ pub fn explain(t: &Target, case: &Case, kind: &Kind) -> Option<&'static Known> {
 
 /// Would this function keep the program from being built?
 pub fn crashes(t: &Target, f: &Func) -> bool {
-    let stops = |s| !matches!(s, Symptom::Values | Symptom::Layout | Symptom::LayoutOrValues);
+    let stops = |s| matches!(s, Symptom::Ice(_) | Symptom::Crash | Symptom::Symbol);
     KNOWN.iter().any(|k| stops(k.symptom) && (k.func)(t, f))
 }
 
