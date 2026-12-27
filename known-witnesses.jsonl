@@ -71,7 +71,6 @@
 {"id": "x86-thiscall-struct-crash", "case": {"target": "i686-linux", "rust_opt": 2, "c_opt": 2, "funcs": [{"conv": "Thiscall", "params": [{"Struct": {"f": [{"S": "I32"}]}}], "ret": null, "seed": 5}]}}
 {"id": "empty-struct-over-aligned", "case": {"target": "powerpc64le-linux", "rust_opt": 0, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"S": "I32"}, {"Struct": {"f": [], "align": 16}}, {"S": "I32"}], "ret": null, "seed": 5}]}}
 {"id": "powerpc-small-struct-return", "case": {"target": "powerpc-netbsd", "rust_opt": 0, "c_opt": 0, "funcs": [{"conv": "C", "params": [], "ret": {"Struct": {"f": [{"S": "I32"}]}}, "seed": 5}]}}
-{"id": "nvptx-overaligned-kernel", "case": {"target": "nvptx64", "rust_opt": 0, "c_opt": 0, "funcs": [], "extras": [{"kind": "Kernel", "tys": [{"Struct": {"f": [{"S": "I32"}], "align": 32}}], "seed": 5}]}}
 {"id": "sparc64-hidden-pointer", "case": {"target": "sparc64-linux", "rust_opt": 0, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"Struct": {"f": [{"S": "U64"}, {"S": "U64"}], "align": 16}}], "ret": {"Struct": {"f": [{"S": "U64"}, {"S": "U64"}, {"S": "U64"}, {"S": "U64"}, {"S": "U64"}]}}, "seed": 5}]}}
 {"id": "mips64-i128-alignment", "case": {"target": "mips64-linux", "rust_opt": 0, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"S": "I32"}, {"S": "U128"}], "ret": null, "seed": 5}]}}
 {"id": "mips-empty-struct-alignment", "case": {"target": "mipsel-linux", "rust_opt": 0, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"S": "I32"}, {"Struct": {"f": [], "align": 8}}, {"Struct": {"f": [{"S": "I64"}]}}], "ret": null, "seed": 5}]}}

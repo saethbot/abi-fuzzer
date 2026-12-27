@@ -1100,13 +1100,6 @@ pub const KNOWN: &[Known] = &[
         ),
     ),
     known_extra(
-        "nvptx-overaligned-kernel",
-        Rustc,
-        "the same for arguments of kernels",
-        Symptom::Ice("nvptx64.rs"),
-        |t, x| t.file == "nvptx64" && x == X::Kernel,
-    ),
-    known_extra(
         "xtensa-unsized",
         Rustc,
         "unsized arguments of `extern \"C\"` functions fail an assertion, because `classify_arg_ty` \
