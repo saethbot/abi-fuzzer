@@ -258,6 +258,17 @@ impl<'a> Module<'a> {
         }
     }
 
+    /// In PTX, an aggregate is a single parameter: an array of bytes with a certain alignment. It
+    /// makes no difference whether it is passed as such or with `byval`, or what is in it.
+    fn ptx_aggregate(&self, ty: &LTy, t: &Target) -> bool {
+        t.file == "nvptx64" && matches!(ty, LTy::Struct(..) | LTy::Arr(..))
+    }
+
+    fn ptx_slot(&self, ty: &LTy) -> Slot {
+        let (size, align) = self.layout(ty);
+        Slot::new(format!("byval{size}@{align}"))
+    }
+
     /// Parse one parameter or argument, `<type> <attributes> [value]`.
     fn param(&self, text: &'a str, t: &Target) -> Option<Vec<Slot>> {
         let mut p = Parser { s: text, m: self };
@@ -298,6 +309,7 @@ impl<'a> Module<'a> {
             Some(("byval", size)) => out.push(Slot::new(format!("byval{size}@{}", align.unwrap_or(1)))),
             // The size and alignment of `sret` describe memory, not how the pointer is passed.
             Some(_) => out.push(Slot::new("sret".into())),
+            None if self.ptx_aggregate(&ty, t) => out.push(self.ptx_slot(&ty)),
             None => self.flatten(&ty, &mut out),
         }
         for s in &mut out {
@@ -361,7 +373,11 @@ impl<'a> Module<'a> {
             }
         };
         let mut rets = vec![];
-        self.flatten(&ret, &mut rets);
+        if self.ptx_aggregate(&ret, t) {
+            rets.push(self.ptx_slot(&ret));
+        } else {
+            self.flatten(&ret, &mut rets);
+        }
         for s in &mut rets {
             widen_bool(s, ext);
             s.ext = ext;

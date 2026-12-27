@@ -37,8 +37,7 @@ including ones where they are not supported and therefore fail.
   `abi-fuzz fuzz --seconds 3600 --seed N`.
 - Entries in `known.rs` match by signature, so they can hide other problems in the same function.
   `only(...)` restricts an entry to arguments of certain types; four entries use it. When that was
-  added, two disagreements on mips64 came to light. `x86-fastcall-*`, `gpu-and-micro-aggregates`,
-  `x86-regparm` and `powerpc-sparc-complex` are broad and would be next. Conversely, many entries
+  added, two disagreements on mips64 came to light. `x86-fastcall-*`, `x86-regparm` and `powerpc-sparc-complex` are broad and would be next. Conversely, many entries
   match signatures that work (see the "passed" column). A wrong return value is no longer blamed on
   entries about arguments: `x86-fastcall-small-struct` had hidden `vectorcall-hva` on Linux that way.
 - Nothing has been reported upstream yet. A search for existing issues on 2026-12-27 found one for
@@ -77,6 +76,8 @@ including ones where they are not supported and therefore fail.
 - `empty-struct` (including arguments on powerpc-netbsd), `empty-struct-over-aligned`,
   `x86_64-windows-empty-return` (an ICE).
 - `aarch64_be-vector-return`, `s390x-transparent-vector`, `s390x-vector-in-union-or-array`, `wasm-vector-struct`.
+- `avr-aggregates`: `callconv/avr.rs` says that it does the same as clang, but clang has changed.
+  `amdgcn-aggregates`: a known gap, see the FIXME in `callconv/amdgpu.rs`.
 - `powerpc-small-struct-return`: the BSDs and other 32-bit PowerPC ELF targets except Linux. Seen in
   the IR and in clang's source (`PPC32TargetCodeGenInfo::isStructReturnInRegABI`), not executed.
 - ICEs: `nvptx-overaligned`, `xtensa-unsized`, `llvm-intrinsic-elementtype` (SIGSEGV).
@@ -110,6 +111,10 @@ Entries marked `Deliberate` or `Unspecified` are not rustc bugs, and `Llvm` ones
   this happened depended on the element type. `abi-fuzz audit` looks for such cases by comparing
   signatures on targets that are executed. To check that it works, disable the entry for this union:
   the audit has to report it.
+- For a while, `gpu-and-micro-aggregates` covered six targets with one explanation and blamed rustc for
+  all of them. That was wrong for three: on nvptx64 there is no disagreement about aggregates, since
+  the PTX is the same; clang has no ABI for Xtensa; and LLVM cannot pass large structs on BPF. An
+  entry should say what each compiler does and why, with a reference to the code.
 - A tool that prints its findings at the end looks clean if it was interrupted. `audit` says how many
   programs it compared; look for that line.
 - An entry in `known.rs` that lumps different causes together hides bugs. `arm-explicit-alignment`

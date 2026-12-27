@@ -29,7 +29,6 @@
 {"id": "arm64_32-stack-slots", "case": {"target": "arm64_32-watchos", "rust_opt": 0, "c_opt": 0, "funcs": [{"conv": "C", "params": [], "ret": null, "va": [{"S": "I32"}, {"S": "I32"}, {"S": "I32"}], "seed": 5301209917841392601}]}}
 {"id": "arm64ec-variadic", "case": {"target": "arm64ec-windows", "rust_opt": 0, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"Struct": {"f": [{"S": "I32"}, {"S": "F64"}]}}], "ret": null, "va": [], "seed": 14931368796540160296}]}}
 {"id": "bpf-return-extension", "case": {"target": "bpf", "rust_opt": 0, "c_opt": 0, "funcs": [{"conv": "C", "params": [], "ret": {"CEnum": ["I16", 1]}, "seed": 11673953502327272330}]}}
-{"id": "gpu-and-micro-aggregates", "case": {"target": "xtensa-none", "rust_opt": 0, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"Complex": "U32"}], "ret": null, "seed": 13419059189658940145}]}}
 {"id": "m68k-i64-alignment", "case": {"target": "m68k-linux", "rust_opt": 0, "c_opt": 0, "funcs": [], "extras": [{"kind": "BoxFnOnce", "tys": [{"Complex": "U64"}], "seed": 665964328642098794}], "flag": "-Cdebuginfo=1"}}
 {"id": "mips-complex-int-return", "case": {"target": "mips-linux", "rust_opt": 0, "c_opt": 0, "funcs": [{"conv": "C", "params": [], "ret": {"Complex": "I8"}, "seed": 2945491125672381799}]}}
 {"id": "mips-decay-padding", "case": {"target": "mips-linux", "rust_opt": 0, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"Struct": {"f": [{"Vector": ["I16", 8]}], "decay": true}}, {"Struct": {"f": [{"S": "F64"}]}}], "ret": null, "seed": 4207566714872981459}]}}
@@ -83,3 +82,8 @@
 {"id": "x86_64-avx-union", "case": {"target": "x86_64-linux-avx2", "rust_opt": 0, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"Union": {"f": [{"Vector": ["I32", 16]}], "align": 32}}], "ret": null, "seed": 5}]}}
 {"id": "x86_64-union-f128-doubles", "case": {"target": "x86_64-linux", "rust_opt": 2, "c_opt": 2, "funcs": [{"conv": "C", "params": [{"Union": {"f": [{"S": "F128"}, {"Struct": {"f": [{"S": "F64"}, {"S": "F64"}]}}]}}], "ret": null, "via_ptr": false, "seed": 1}]}}
 {"id": "aarch64-darwin-variadic-vector-struct", "case": {"target": "aarch64-darwin", "rust_opt": 2, "c_opt": 2, "funcs": [{"conv": "C", "params": [{"S": "I32"}], "ret": null, "via_ptr": false, "seed": 1, "va": [{"S": "I32"}, {"Struct": {"f": [{"Vector": ["F32", 16]}]}}]}]}}
+{"id": "avr-aggregates", "case": {"target": "avr", "rust_opt": 2, "c_opt": 2, "funcs": [{"conv": "C", "params": [{"Struct": {"f": [{"S": "I32"}, {"S": "I32"}]}}], "ret": null, "via_ptr": false, "seed": 1}]}}
+{"id": "amdgcn-aggregates", "case": {"target": "amdgcn", "rust_opt": 2, "c_opt": 2, "funcs": [{"conv": "C", "params": [{"Struct": {"f": [{"S": "I64"}]}}], "ret": null, "via_ptr": false, "seed": 1}]}}
+{"id": "msp430-aggregates", "case": {"target": "msp430", "rust_opt": 2, "c_opt": 2, "funcs": [{"conv": "C", "params": [{"Struct": {"f": [{"S": "I32"}, {"S": "I32"}]}}], "ret": null, "via_ptr": false, "seed": 1}]}}
+{"id": "xtensa-aggregates", "case": {"target": "xtensa-none", "rust_opt": 2, "c_opt": 2, "funcs": [{"conv": "C", "params": [{"Struct": {"f": [{"S": "I32"}, {"S": "I32"}]}}], "ret": null, "via_ptr": false, "seed": 1}]}}
+{"id": "bpf-large-struct", "case": {"target": "bpf", "rust_opt": 2, "c_opt": 2, "funcs": [{"conv": "C", "params": [{"Struct": {"f": [{"S": "I64"}, {"S": "I64"}, {"S": "I64"}]}}], "ret": null, "via_ptr": false, "seed": 1}]}}

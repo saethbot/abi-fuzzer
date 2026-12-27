@@ -399,13 +399,13 @@ pub const KNOWN: &[Known] = &[
         "GNU C allows empty structs. As return values, most C ABIs return them like any other \
          struct, through a hidden pointer, but rustc ignores them. (On 32-bit SPARC, the callee then \
          skips an instruction in the caller.) As arguments, rustc handles them on most targets that \
-         need it, but not on m68k, bare-metal s390x, 32-bit PowerPC other than Linux, or (if \
-         over-aligned) sparc64",
+         need it, but not on m68k, bare-metal s390x, 32-bit PowerPC other than Linux, NVPTX \
+         (where clang declares a parameter of size 0), or (if over-aligned) sparc64",
         |t, f| {
             f.ret.as_ref().is_some_and(empty)
                 || matches!(
                     t.name,
-                    "m68k-linux" | "s390x-softfloat" | "sparc64-linux" | "powerpc-netbsd"
+                    "m68k-linux" | "s390x-softfloat" | "sparc64-linux" | "powerpc-netbsd" | "nvptx64"
                 ) && args(f).any(empty)
         },
     ),
@@ -855,14 +855,41 @@ pub const KNOWN: &[Known] = &[
     ),
     // ---- targets whose C ABI rustc does not claim to implement in full ----
     known(
-        "gpu-and-micro-aggregates",
+        "avr-aggregates",
         Rustc,
-        "AVR, MSP430, Xtensa, BPF, NVPTX, AMDGCN: aggregates or complex numbers are passed \
-         differently (by pointer instead of by value, or split up differently)",
-        |t, f| {
-            matches!(t.file, "avr" | "msp430" | "xtensa" | "bpf" | "nvptx64" | "amdgpu")
-                && all(f).any(|p| p.is_agg() || matches!(p.peel(), Ty::Complex(_)))
-        },
+        "rustc passes all aggregates by pointer, which it copied from clang (see the comment in \
+         `callconv/avr.rs`). Clang has since got an implementation of the rules of avr-gcc, which \
+         uses registers",
+        |t, f| t.file == "avr" && all(f).any(aggregate_like),
+    ),
+    known(
+        "amdgcn-aggregates",
+        Rustc,
+        "`extern \"C\"` is not implemented for AMDGPU (see the FIXME in `callconv/amdgpu.rs`), so most \
+         aggregates are passed by pointer, whereas clang uses registers",
+        |t, f| t.file == "amdgpu" && all(f).any(aggregate_like),
+    ),
+    known(
+        "msp430-aggregates",
+        Unspecified,
+        "clang does not implement the EABI for MSP430, but passes structs on the stack. rustc \
+         implements the part about structs of more than 4 bytes, which are passed by pointer. It \
+         does the same with most smaller ones, which the EABI passes by value",
+        |t, f| t.file == "msp430" && all(f).any(aggregate_like),
+    ),
+    known(
+        "xtensa-aggregates",
+        Llvm,
+        "clang has no rules for Xtensa and uses its defaults: structs are passed on the stack, and \
+         returned through a pointer. rustc follows the manual, which uses registers",
+        |t, f| t.file == "xtensa" && all(f).any(aggregate_like),
+    ),
+    known(
+        "bpf-large-struct",
+        Llvm,
+        "clang marks structs of more than 16 bytes as `byval`, which LLVM rejects for BPF (\"pass by \
+         value not supported\"), so they cannot be passed in C. rustc passes them by pointer",
+        |t, f| t.file == "bpf" && args(f).any(|p| aggregate_like(p) && p.layout(8).0 > 16),
     ),
     known(
         "bpf-return-extension",
