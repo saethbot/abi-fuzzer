@@ -6,17 +6,16 @@ clang can pass types back and forth correctly**. Findings are to be reported, no
 
 ## State
 
-`dev/last-campaign.txt` has the output of a short campaign (seed 72, 60 jobs, 244 s):
+The last campaign passes (`dev/last-campaign.txt`; seed 91, 60 jobs, 243 s, exit code 0):
 
-- 19576 programs with 2.1 million value checks. 2441 of them fail in a way that `src/known.rs`
-  explains, most of them on purpose, as samples. None fail to compile, except for 40 that are too large
-  for m68k's branches.
-- One new finding, which made the exit code 1: `vectorcall-tail-call`. It has an entry now.
-- 5563 of 5727 regions of ABI code are covered (97.1%). Of the others, 92 can only panic, and
-  `expected-uncovered.txt` gives a reason for the remaining 72.
+- 19887 programs with 2.1 million value checks, no new findings, and none that fail to compile, except for
+  34 that are too large for m68k's branches. 2475 programs fail in a way that `src/known.rs` explains,
+  most of them on purpose, as samples.
+- 5564 of 5727 regions of ABI code are covered (97.2%). Of the others, 92 can only panic, and
+  `expected-uncovered.txt` gives a reason for the remaining 71.
 
 All 97 entries of `src/known.rs` have a witness that still fails as described (`abi-fuzz known`).
-Everything that these found has been explained or fixed as well:
+Everything that the following runs found has been explained or fixed as well:
 
 | Run on 2026-12-27 | Programs | New findings |
 |---|---|---|
@@ -26,6 +25,7 @@ Everything that these found has been explained or fixed as well:
 | Campaign, 240 s, seed 71 | 19915 | 0 |
 | Audit, 300 s, seed 9 | 44032 | 0 |
 | Campaign, 2700 s, seed 81 | 263804 | 11 |
+| Campaign, 60 s, seed 91 | 19887 | 0 |
 
 52 of the 68 targets are executed. These 16 are only compared by their LLVM signatures: arm64ec-windows,
 amdgcn, armv7k-watchos, avr, bpf, csky-linux, i686-darwin, loongarch32-none, msp430, nvptx64,
