@@ -3,8 +3,6 @@
 {"id": "riscv-loongarch-float-pointer-pair", "case": {"target": "riscv64gc-linux", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"Struct": {"f": [{"S": "F32"}, {"S": "Ptr"}]}}], "ret": null, "seed": 5}]}}
 {"id": "riscv-loongarch-stack-extension", "case": {"target": "riscv64gc-linux", "rust_opt": 2, "c_opt": 2, "funcs": [{"conv": "C", "params": [{"S": "I64"}, {"S": "I64"}, {"S": "I64"}, {"S": "I64"}, {"S": "I64"}, {"S": "I64"}, {"S": "I64"}, {"S": "I64"}, {"S": "U16"}], "ret": null, "seed": 5}]}}
 {"id": "mips64-missing-extension", "case": {"target": "mips64-linux", "rust_opt": 2, "c_opt": 2, "funcs": [{"conv": "C", "params": [{"S": "I32"}], "ret": null, "seed": 5}]}}
-{"id": "x86-fastcall-i64", "case": {"target": "i686-linux", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "Fastcall", "params": [{"S": "I64"}, {"S": "I32"}], "ret": null, "seed": 5}]}}
-{"id": "x86-fastcall-small-struct", "case": {"target": "i686-linux", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "Fastcall", "params": [{"Struct": {"f": [{"S": "I32"}]}}, {"S": "I32"}, {"S": "I32"}], "ret": null, "seed": 5}]}}
 {"id": "x86_64-softfloat-float-pair", "case": {"target": "x86_64-softfloat", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"Complex": "F32"}], "ret": null, "seed": 5}]}}
 {"id": "powerpc64-elfv1-union", "case": {"target": "powerpc64-linux-v1", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"Union": {"f": [{"S": "F32"}]}}], "ret": null, "seed": 5}]}}
 {"id": "s390x-vector-in-union-or-array", "case": {"target": "s390x-linux-z13", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"Union": {"f": [{"Vector": ["I32", 16]}]}}], "ret": null, "seed": 5}]}}
@@ -17,7 +15,6 @@
 {"id": "avr-bool-extension", "case": {"target": "avr", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"S": "Bool"}], "ret": null, "seed": 5}]}}
 {"id": "amdgcn-extension", "case": {"target": "amdgcn", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"S": "U8"}], "ret": null, "seed": 5}]}}
 {"id": "aarch64-softfloat-explicit-alignment", "case": {"target": "aarch64-softfloat", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"S": "I32"}, {"S": "I32"}, {"S": "I32"}, {"S": "I32"}, {"S": "I32"}, {"Struct": {"f": [{"S": "I32"}], "align": 16}}], "ret": null, "seed": 5}]}}
-{"id": "preserve-most-return", "case": {"target": "i686-softfloat", "rust_opt": 0, "c_opt": 0, "funcs": [], "extras": [{"kind": "Cold", "tys": [{"S": "I32"}], "seed": 5}]}}
 {"id": "preserve-most-unsupported", "case": {"target": "armeb-linux-soft", "rust_opt": 0, "c_opt": 0, "funcs": [], "extras": [{"kind": "Cold", "tys": [], "seed": 5}]}}
 {"id": "x86-tailcc-aligned-stack", "case": {"target": "i686-linux", "rust_opt": 0, "c_opt": 0, "funcs": [], "extras": [{"kind": "Tail", "tys": [{"Struct": {"f": [{"Vector": ["F64", 16]}]}}, {"Struct": {"f": [{"S": "F64"}]}}], "seed": 5}]}}
 {"id": "llvm-intrinsic-elementtype", "case": {"target": "armv7-linux-hf", "rust_opt": 0, "c_opt": 0, "funcs": [], "extras": [{"kind": "Intrinsic", "tys": [], "seed": 5}]}}
@@ -87,3 +84,9 @@
 {"id": "msp430-aggregates", "case": {"target": "msp430", "rust_opt": 2, "c_opt": 2, "funcs": [{"conv": "C", "params": [{"Struct": {"f": [{"S": "I32"}, {"S": "I32"}]}}], "ret": null, "via_ptr": false, "seed": 1}]}}
 {"id": "xtensa-aggregates", "case": {"target": "xtensa-none", "rust_opt": 2, "c_opt": 2, "funcs": [{"conv": "C", "params": [{"Struct": {"f": [{"S": "I32"}, {"S": "I32"}]}}], "ret": null, "via_ptr": false, "seed": 1}]}}
 {"id": "bpf-large-struct", "case": {"target": "bpf", "rust_opt": 2, "c_opt": 2, "funcs": [{"conv": "C", "params": [{"Struct": {"f": [{"S": "I64"}, {"S": "I64"}, {"S": "I64"}]}}], "ret": null, "via_ptr": false, "seed": 1}]}}
+{"id": "x86-fastcall-i64", "case": {"target": "i686-linux", "rust_opt": 2, "c_opt": 2, "funcs": [{"conv": "Fastcall", "params": [{"S": "I64"}, {"S": "I32"}], "ret": null, "via_ptr": false, "seed": 1}]}}
+{"id": "x86-fastcall-i64-msvc", "case": {"target": "i686-windows-msvc", "rust_opt": 2, "c_opt": 2, "funcs": [{"conv": "Fastcall", "params": [{"S": "I64"}, {"S": "I32"}], "ret": null, "via_ptr": false, "seed": 1}]}}
+{"id": "x86-fastcall-small-struct", "case": {"target": "i686-linux", "rust_opt": 2, "c_opt": 2, "funcs": [{"conv": "Fastcall", "params": [{"Struct": {"f": [{"S": "I32"}]}}, {"S": "I32"}], "ret": null, "via_ptr": false, "seed": 1}]}}
+{"id": "preserve-most-return", "case": {"target": "riscv64gc-linux", "rust_opt": 0, "c_opt": 0, "funcs": [], "extras": [{"kind": "Cold", "tys": [{"S": "I64"}, {"S": "I32"}], "seed": 5}]}}
+{"id": "x86-32-preserve-most-return", "case": {"target": "i686-softfloat", "rust_opt": 0, "c_opt": 0, "funcs": [], "extras": [{"kind": "Cold", "tys": [{"S": "I32"}], "seed": 5}]}}
+{"id": "x86-32-preserve-most-unwind", "case": {"target": "i686-linux", "rust_opt": 0, "c_opt": 0, "funcs": [], "extras": [{"kind": "Cold", "tys": [], "seed": 5}], "flag": "-Cdebuginfo=1"}}

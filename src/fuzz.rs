@@ -535,6 +535,15 @@ impl<'a> Fuzzer<'a> {
             for (j, tys) in sweep::rust_abi_types(&info.palette).into_iter().enumerate() {
                 add(X::Rust, t, info, Some(tys), j, r);
             }
+            // These return their last argument. If it is the only one, it can arrive in the register
+            // that the result is returned in, and then the result is right by accident.
+            for kind in [X::Cold, X::PreserveNone, X::Tail] {
+                for tys in sweep::second_argument() {
+                    for j in 0..if kind.supported(t) { 2 } else { 0 } {
+                        add(kind, t, info, Some(tys.clone()), j, r);
+                    }
+                }
+            }
         }
         // Everything that is known to fail, to find out whether it still does, and because the code
         // involved would otherwise be avoided.

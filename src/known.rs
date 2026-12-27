@@ -106,6 +106,20 @@ const fn known_extra(
     Known { id, side, why, func: |_, _| false, extra, symptom, culprit: None }
 }
 
+/// Might be a "homogeneous vector aggregate", which includes floats.
+fn vector_like(t: &Ty) -> bool {
+    let float = |t: &Ty| matches!(t, Ty::S(s) | Ty::Complex(s) if s.is_float());
+    aggregate_like(t) && (has_vector(t) || t.any(&float))
+}
+
+fn fastcall(f: &Func) -> bool {
+    matches!(f.conv, Conv::Fastcall | Conv::Vectorcall)
+}
+
+fn wide_int(t: &Ty) -> bool {
+    matches!(scalar(t), Some(Sc::I64 | Sc::U64 | Sc::I128 | Sc::U128))
+}
+
 /// Passed as an aggregate, or as if it were one.
 fn aggregate_like(t: &Ty) -> bool {
     t.is_agg() || matches!(t.peel(), Ty::Complex(_))
@@ -347,26 +361,33 @@ pub const KNOWN: &[Known] = &[
     ),
     known(
         "x86-fastcall-i64",
+        Llvm,
+        "GCC (16.2.1 on Linux) lets a 64-bit integer use up `ecx` and `edx` in fastcall functions, even \
+         though it is passed on the stack, and so does rustc. Clang does not. Vectorcall, which GCC \
+         does not have, works the same way in both",
+        |t, f| x86_32(t) && !t.rust.contains("msvc") && fastcall(f) && f.params.iter().any(wide_int),
+    ),
+    known(
+        "x86-fastcall-i64-msvc",
         Rustc,
-        "a 64-bit integer does not use up `ecx`/`edx` in fastcall and vectorcall (only arguments \
-         of at most 32 bits do), but `fill_inregs` deducts two registers for it",
-        |t, f| {
-            x86_32(t)
-                && matches!(f.conv, Conv::Fastcall | Conv::Vectorcall)
-                && f.params.iter().any(|p| {
-                    scalar(p).is_some_and(|s| matches!(s, Sc::I64 | Sc::U64 | Sc::I128 | Sc::U128))
-                })
-        },
+        "on MSVC targets, only arguments of at most 32 bits use up `ecx` and `edx` in fastcall and \
+         vectorcall functions according to clang, but `fill_inregs` deducts two registers for a \
+         64-bit integer, like GCC does",
+        |t, f| x86_32(t) && t.rust.contains("msvc") && fastcall(f) && f.params.iter().any(wide_int),
     ),
     known(
         "x86-fastcall-small-struct",
         Rustc,
-        "clang lets a small struct use up a register in fastcall and vectorcall even though it is \
-         passed on the stack, so later integers land in different registers",
+        "on targets other than MSVC, a struct uses up `ecx` and `edx` in fastcall and vectorcall \
+         functions even though it is passed on the stack, so later integers land elsewhere. GCC \
+         (16.2.1 on Linux) and clang agree about that, but rustc does it like MSVC everywhere",
         |t, f| {
             x86_32(t)
-                && matches!(f.conv, Conv::Fastcall | Conv::Vectorcall)
-                && f.params.iter().any(|p| p.is_agg() || matches!(p.peel(), Ty::Complex(_)))
+                && !t.rust.contains("msvc")
+                && fastcall(f)
+                && f.params.iter().any(|p| {
+                    aggregate_like(p) && !(f.conv == Conv::Vectorcall && vector_like(p))
+                })
         },
     ),
     known(
@@ -596,12 +617,7 @@ pub const KNOWN: &[Known] = &[
         |t, f| {
             f.conv == Conv::Vectorcall
                 && (t.rust.contains("windows") || x86_32(t))
-                && all(f).any(|p| {
-                    (p.is_agg() || matches!(p.peel(), Ty::Complex(_)))
-                        && (has_vector(p) || p.any(&|t| {
-                            matches!(t, Ty::S(s) | Ty::Complex(s) if s.is_float())
-                        }))
-                })
+                && all(f).any(vector_like)
         },
     ),
     known(
@@ -968,11 +984,29 @@ pub const KNOWN: &[Known] = &[
     known_extra(
         "preserve-most-return",
         Llvm,
-        "`extern \"rust-cold\"` uses LLVM's `preserve_most`. The RISC-V, LoongArch and 32-bit x86 \
-         backends save and restore the return value register along with the others, so the caller \
-         sees its old contents",
+        "`extern \"rust-cold\"` uses LLVM's `preserve_most`. The RISC-V and LoongArch backends save \
+         and restore the return value register along with the others, so the caller sees its old \
+         contents",
         Symptom::Values,
-        |t, x| x == X::Cold && (x86_32(t) || matches!(t.file, "riscv" | "loongarch")),
+        |t, x| x == X::Cold && matches!(t.file, "riscv" | "loongarch"),
+    ),
+    known_extra(
+        "x86-32-preserve-most-return",
+        Llvm,
+        "for `preserve_most` (`extern \"rust-cold\"`), `X86RegisterInfo::getCalleeSavedRegs` returns \
+         the list for 64-bit mode in 32-bit mode as well. `popl %r8` is then encoded as `popl %eax`, \
+         which overwrites the return value",
+        Symptom::Values,
+        |t, x| x == X::Cold && x86_32(t),
+    ),
+    known_extra(
+        "x86-32-preserve-most-unwind",
+        Llvm,
+        "the same wrong list as in `x86-32-preserve-most-return`: `r8` and others have no DWARF \
+         numbers in 32-bit mode, so LLVM crashes in `CFIInstrInserter` if there is unwind or debug \
+         information. `-g1` and a `preserve_most` function that calls another one crash clang, too",
+        Symptom::Ice("killed by signal"),
+        |t, x| x == X::Cold && x86_32(t),
     ),
     known_extra(
         "preserve-most-unsupported",

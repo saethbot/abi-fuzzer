@@ -107,6 +107,8 @@ pub fn clang_args(c: &mut Command, tools: &Tools, t: &Target) {
         .args(["-fno-stack-protector", "-fno-asynchronous-unwind-tables", "-fno-unwind-tables"])
         // Clang would otherwise turn copies into calls the test did not ask for.
         .args(["-fno-builtin", "-ffp-contract=off"])
+        // Clang would otherwise leave two files in /tmp whenever it crashes.
+        .arg("-fno-crash-diagnostics")
         .arg("-I")
         .arg(tools.src.join("rt"))
         .args(t.cflags);

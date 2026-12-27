@@ -37,9 +37,10 @@ including ones where they are not supported and therefore fail.
   `abi-fuzz fuzz --seconds 3600 --seed N`.
 - Entries in `known.rs` match by signature, so they can hide other problems in the same function.
   `only(...)` restricts an entry to arguments of certain types; four entries use it. When that was
-  added, two disagreements on mips64 came to light. `x86-fastcall-*`, `x86-regparm` and `powerpc-sparc-complex` are broad and would be next. Conversely, many entries
-  match signatures that work (see the "passed" column). A wrong return value is no longer blamed on
-  entries about arguments: `x86-fastcall-small-struct` had hidden `vectorcall-hva` on Linux that way.
+  added, two disagreements on mips64 came to light. `x86-regparm` and `powerpc-sparc-complex` are
+  broad and would be next. Conversely, many entries match signatures that work (see the "passed"
+  column). A wrong return value is no longer blamed on entries about arguments:
+  `x86-fastcall-small-struct` had hidden `vectorcall-hva` on Linux that way.
 - Nothing has been reported upstream yet. A search for existing issues on 2026-12-27 found one for
   `mixed-vector-aggregate`, and rust-lang/rust#164207 and #164912 for the same panic as
   `x86_64-windows-empty-return` (the latter is closed, but it still happens here). For the others,
@@ -71,7 +72,9 @@ including ones where they are not supported and therefore fail.
   `unadjusted_abi_align` that `univariant` has. Needs the unstable `transparent_unions`.
 - `mips64-missing-extension`, `riscv-loongarch-stack-extension`: narrow integers are not extended.
 - `riscv-loongarch-float-pointer-pair`: `struct { float; void * }`.
-- `x86-fastcall-i64`, `x86-fastcall-small-struct`: registers are counted differently.
+- `x86-fastcall-small-struct`, `x86-fastcall-i64-msvc`: which arguments use up `ecx` and `edx` depends
+  on the target. rustc treats 64-bit integers like GCC and structs like MSVC, on all targets. GCC and
+  clang do not agree about 64-bit integers (`x86-fastcall-i64`), so on GNU targets, rustc is right.
 - `softfloat-varargs`, `x86_64-softfloat-float-pair`: bare-metal soft-float targets.
 - `empty-struct` (including arguments on powerpc-netbsd), `empty-struct-over-aligned`,
   `x86_64-windows-empty-return` (an ICE).
@@ -90,12 +93,35 @@ For clang and LLVM:
   release builds have none.
 - `x86_64-avx-union`, `aarch64-darwin-variadic-vector-struct`, `mips-empty-struct-alignment`, and
   the others marked `Llvm`.
+- **`preserve_most`, which is `extern "rust-cold"`.** On 32-bit x86, LLVM saves the registers of 64-bit
+  mode. That corrupts the return value (`x86-32-preserve-most-return`), and crashes LLVM if it has to
+  write unwind or debug information (`x86-32-preserve-most-unwind`). For the latter, this is enough
+  with `clang --target=i686-linux-gnu -g1`: `void g(int);
+  __attribute__((preserve_most)) int f(int a) { g(a); return a; }`.
+  On RISC-V and LoongArch, at `-O0`, the register with the return value is restored to what it was
+  before the call (`preserve-most-return`).
 - Two miscompilations on M68k at `-O0`, not related to ABIs. To zero-extend a `u16` in `%a1`, it emits
   `and.l #65535, %d1`, which is a different register. And between a comparison and the branch that uses
   its flags, there can be a register copy, which on this architecture sets the flags. The fuzzer
   therefore uses at least `-O1` there (`Target::opt`).
 
 Unless it says otherwise, what the entries say about GCC and MSVC is from memory, and neither was run.
+
+### GCC on x86 Linux
+
+`scripts/gcc.sh` tests rustc against GCC (16.2.1 when this was written). On x86-64, everything else that
+differs is a type or convention without a specification (`vector-of-128-bit-elements`,
+`zero-size-member`, `x86_64-one-double-vector`, `__bf16` with `ms_abi`). On 32-bit x86, rustc and clang agree with each other but not
+with GCC about these, so they do not show up in campaigns:
+
+- Structs that contain a 16-byte vector or a `__float128` are aligned to 16 bytes on the stack by GCC, and
+  to 4 by clang and rustc. `X86_32ABIInfo::getTypeStackAlignInBytes` in clang says that this is on purpose.
+- If a fastcall function returns a struct, GCC passes the hidden pointer in `ecx`, clang on the stack.
+- The first argument of a thiscall function, if it is a 64-bit integer: GCC passes it on the stack, clang
+  passes half of it in `ecx`.
+- `union { v2i v; }`, with a vector of 8 bytes, is aligned to 4 bytes by GCC, although it aligns
+  `struct { v2i v; }` to 8.
+
 Entries marked `Deliberate` or `Unspecified` are not rustc bugs, and `Llvm` ones are not rustc's.
 
 ## Lessons
@@ -115,6 +141,10 @@ Entries marked `Deliberate` or `Unspecified` are not rustc bugs, and `Llvm` ones
   all of them. That was wrong for three: on nvptx64 there is no disagreement about aggregates, since
   the PTX is the same; clang has no ABI for Xtensa; and LLVM cannot pass large structs on BPF. An
   entry should say what each compiler does and why, with a reference to the code.
+- `extern "rust-cold"` functions were tested with a single argument, which they return. On RISC-V, it
+  arrives in the register for the return value, so a function that does not return anything passes. The
+  systematic part now has an argument in front of it.
+- Clang leaves two files in `/tmp` whenever it crashes, unless it gets `-fno-crash-diagnostics`.
 - A tool that prints its findings at the end looks clean if it was interrupted. `audit` says how many
   programs it compared; look for that line.
 - An entry in `known.rs` that lumps different causes together hides bugs. `arm-explicit-alignment`

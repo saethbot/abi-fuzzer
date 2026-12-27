@@ -174,6 +174,12 @@ fn funcs(t: &Target, p: &Palette) -> Vec<Func> {
     out
 }
 
+/// An integer and a second argument, which is therefore not in the first register.
+pub fn second_argument() -> Vec<Vec<Ty>> {
+    let i = Ty::S(Sc::I64);
+    [Ty::S(Sc::I32), Ty::S(Sc::F64), st(&[&i, &i])].map(|t| vec![i.clone(), t]).to_vec()
+}
+
 /// Types that the Rust ABI treats specially, for those of the Rust-only constructs that just pass
 /// their types along.
 pub fn rust_abi_types(p: &Palette) -> Vec<Vec<Ty>> {

@@ -62,6 +62,10 @@ is on. They are recognised, counted, and mostly avoided by the random generator,
 hide other problems. `known-witnesses.jsonl` has a minimal test case for each. `abi-fuzz known`
 requires every one of them to fail, which also proves that both oracles do catch mismatches.
 
+**GCC.** If rustc and clang disagree, the question is who is right. `scripts/gcc.sh` tests rustc against GCC
+instead of clang on x86-64 and 32-bit x86 Linux. It needs a GCC that can compile for both (`gcc -m32`; no
+libraries are necessary).
+
 **Coverage** of the ABI code decides which test cases are worth keeping and mutating, and shows what
 has not been tested. See below.
 
