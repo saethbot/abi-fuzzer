@@ -7,8 +7,7 @@ rustc and the other with clang, and checks that every scalar inside every argume
 survives the trip, in both directions. rustc is built with coverage instrumentation of the crates
 that contain ABI code, which guides the fuzzer and shows which ABI code has *not* been tested.
 
-**Status: work in progress.** See [NOTES.md](NOTES.md) for the state of things, the open items and
-the findings so far.
+See [NOTES.md](NOTES.md) for the state of things, the findings so far, and what is left to do.
 
 ## Setup
 
@@ -55,8 +54,7 @@ hide other problems. `known-witnesses.jsonl` has a minimal test case for each. `
 requires every one of them to fail, which also proves that both oracles do catch mismatches.
 
 **Coverage** is measured by region (`src/cov.rs`). The report ignores regions that can only panic,
-and is supposed to fail if anything else is not reached, unless `expected-uncovered.txt` gives a
-reason. (That file is still missing.) Small and generic functions are compiled into the crates that
+and fails if anything else is not reached, unless `expected-uncovered.txt` gives a reason. Small and generic functions are compiled into the crates that
 use them, so those are instrumented as well; see `scripts/instrument-wrapper.sh`.
 
 **Constructs that C does not have** (closures, coroutines, trait objects, `extern "tail"`, unsized

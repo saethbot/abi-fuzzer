@@ -36,6 +36,9 @@ pub struct Known {
     pub func: fn(&Target, &Func) -> bool,
     pub extra: fn(&Target, X) -> bool,
     pub symptom: Symptom,
+    /// If set, only arguments of these types arrive wrong. Entries that match common types need this,
+    /// or they would hide problems with other arguments of the same function.
+    pub culprit: Option<fn(&Target, &Ty) -> bool>,
 }
 
 /// How the problem shows. Without this, a new compiler crash could be blamed on an argument that is
@@ -60,7 +63,9 @@ impl Symptom {
     fn matches(self, k: &Kind) -> bool {
         match (self, k) {
             (Symptom::Ice(m), Kind::RustIce(e)) => e.contains(m),
-            (Symptom::Crash, Kind::RustIce(e)) => e.contains("killed by signal"),
+            (Symptom::Crash, Kind::RustIce(e)) => {
+                e.contains("killed by signal") || e.contains("LLVM ERROR")
+            }
             (Symptom::Crash, Kind::ClangCrash(_)) => true,
             (Symptom::Symbol, Kind::LinkError(e)) => e.contains("undefined symbol"),
             (_, Kind::RustIce(_) | Kind::LinkError(_) | Kind::Unexpected(_)) => false,
@@ -79,11 +84,16 @@ const fn known(
     why: &'static str,
     func: fn(&Target, &Func) -> bool,
 ) -> Known {
-    Known { id, side, why, func, extra: |_, _| false, symptom: Symptom::Values }
+    Known { id, side, why, func, extra: |_, _| false, symptom: Symptom::Values, culprit: None }
 }
 
 const fn symptom(symptom: Symptom, k: Known) -> Known {
     Known { symptom, ..k }
+}
+
+/// For problems that affect only the arguments of certain types, and not the ones after them.
+const fn only(culprit: fn(&Target, &Ty) -> bool, k: Known) -> Known {
+    Known { culprit: Some(culprit), ..k }
 }
 
 const fn known_extra(
@@ -93,7 +103,7 @@ const fn known_extra(
     symptom: Symptom,
     extra: fn(&Target, X) -> bool,
 ) -> Known {
-    Known { id, side, why, func: |_, _| false, extra, symptom }
+    Known { id, side, why, func: |_, _| false, extra, symptom, culprit: None }
 }
 
 /// Passed as an aggregate, or as if it were one.
@@ -165,6 +175,20 @@ fn all(f: &Func) -> impl Iterator<Item = &Ty> {
 fn empty(t: &Ty) -> bool {
     t.is_agg() && t.layout(8).0 == 0
         || matches!(t.peel(), Ty::Struct(g) | Ty::Union(g) if g.f.iter().all(|f| f.layout(8).0 == 0))
+}
+
+/// What a type directly consists of.
+fn fields(t: &Ty) -> Box<dyn Iterator<Item = &Ty> + '_> {
+    match t.peel() {
+        Ty::Struct(g) | Ty::Union(g) => Box::new(g.f.iter()),
+        Ty::Array(t, _) => Box::new(std::iter::once(&**t)),
+        Ty::Data(_, vs) => Box::new(vs.iter().flatten()),
+        _ => Box::new(std::iter::empty()),
+    }
+}
+
+fn odd_size(t: &Ty) -> bool {
+    !matches!(t.layout(4).0, 0 | 1 | 2 | 4 | 8) || fields(t).any(odd_size)
 }
 
 fn complex(t: &Ty, pred: fn(Sc) -> bool) -> bool {
@@ -274,25 +298,31 @@ pub const KNOWN: &[Known] = &[
                 })
         },
     ),
-    known(
-        "riscv-loongarch-stack-extension",
-        Rustc,
-        "integers narrower than XLEN must be sign- or zero-extended when passed on the stack too, \
-         but `classify_arg` only extends while argument registers are left",
-        |t, f| {
-            let regs = if t.rust.starts_with("riscv32e") { 6 } else { 8 };
-            matches!(t.file, "riscv" | "loongarch")
-                && f.params.iter().any(|p| narrow(p, t.ptr))
-                && spills(t, f, regs)
-        },
+    only(
+        |t, a| narrow(a, t.ptr),
+        known(
+            "riscv-loongarch-stack-extension",
+            Rustc,
+            "integers narrower than XLEN must be sign- or zero-extended when passed on the stack too, \
+             but `classify_arg` only extends while argument registers are left",
+            |t, f| {
+                let regs = if t.rust.starts_with("riscv32e") { 6 } else { 8 };
+                matches!(t.file, "riscv" | "loongarch")
+                    && f.params.iter().any(|p| narrow(p, t.ptr))
+                    && spills(t, f, regs)
+            },
+        ),
     ),
-    known(
-        "mips64-missing-extension",
-        Rustc,
-        "`classify_arg` marks narrow integer arguments for extension and then replaces the whole \
-         `PassMode` through `cast_to_and_pad_i32`, which loses the mark. N64 requires them to be \
-         extended to 64 bits",
-        |t, f| t.file == "mips64" && f.params.iter().any(|p| narrow(p, 8)),
+    only(
+        |_, a| narrow(a, 8),
+        known(
+            "mips64-missing-extension",
+            Rustc,
+            "`classify_arg` marks narrow integer arguments for extension and then replaces the whole \
+             `PassMode` through `cast_to_and_pad_i32`, which loses the mark. N64 requires them to be \
+             extended to 64 bits",
+            |t, f| t.file == "mips64" && f.params.iter().any(|p| narrow(p, 8)),
+        ),
     ),
     known(
         "x86-fastcall-i64",
@@ -354,6 +384,88 @@ pub const KNOWN: &[Known] = &[
                 || matches!(t.name, "m68k-linux" | "s390x-softfloat" | "sparc64-linux")
                     && f.params.iter().chain(f.va.iter().flatten()).any(empty)
         },
+    ),
+    known(
+        "sparc64-hidden-pointer",
+        Rustc,
+        "arguments that are aligned to 16 bytes start in an even-numbered register, but rustc does \
+         not count the register for the hidden return pointer: `compute_ret_abi` passes `&mut 0` \
+         instead of `double_word_count`",
+        |t, f| {
+            t.name == "sparc64-linux"
+                && f.ret.as_ref().is_some_and(|r| r.layout(8).0 > 32)
+                && f.params.iter().chain(f.va.iter().flatten()).any(|p| p.layout(8).1 >= 16)
+        },
+    ),
+    known(
+        "mips64-i128-alignment",
+        Llvm,
+        "128-bit integers start in an even-numbered register on N64. clang counts the padding for \
+         that (see `classifyArgumentType`), but only emits it for structs and floats. rustc emits it",
+        |t, f| {
+            let mut args = f.params.iter().chain(f.va.iter().flatten());
+            t.file == "mips64" && args.any(|p| matches!(scalar(p), Some(Sc::I128 | Sc::U128)))
+        },
+    ),
+    known(
+        "mips-empty-struct-alignment",
+        Llvm,
+        "an over-aligned empty struct on O32: clang counts the padding for its alignment, but does \
+         not emit it, so what follows is not aligned as it should be",
+        |t, f| t.file == "mips" && f.params.iter().any(|p| empty(p) && p.layout(4).1 >= 8),
+    ),
+    known(
+        "x86-32-return-odd-fields",
+        Unspecified,
+        "where 32-bit x86 returns small structs in registers, clang requires the size of every field \
+         to be 1, 2, 4 or 8 as well, so `struct { struct { char a[3]; } a; char b; }` is returned in \
+         memory. rustc only looks at the size of the whole",
+        |t, f| {
+            x86_32(t)
+                && f.ret.as_ref().is_some_and(|r| r.layout(4).0 <= 8 && fields(r).any(odd_size))
+        },
+    ),
+    known(
+        "powerpc64-union-double-vector",
+        Unspecified,
+        "a union of several vectors of 64-bit elements without VSX, where LLVM splits these up: rustc \
+         passes it as one vector, clang as an array of one vector. Rust only has such vectors with \
+         `repr(simd)`, which is unstable",
+        |t, f| {
+            t.file == "powerpc64"
+                && f.params.iter().any(|p| {
+                    let mut v = vec![];
+                    collect_vectors(p, &mut v);
+                    p.is_agg() && v.iter().any(|s| s.size(8) == 8)
+                })
+        },
+    ),
+    known(
+        "hexagon-variadic-split",
+        Llvm,
+        "a 64-bit named argument that does not fit into the last register goes on the stack. LLVM's \
+         `va_start` does not account for that, and variadic arguments are read from the wrong place",
+        |t, f| {
+            t.file == "hexagon"
+                && f.va.is_some()
+                && f.params.iter().any(|p| p.layout(4).1 >= 8)
+                && f.params.iter().map(|p| p.layout(4).0.div_ceil(4)).sum::<u32>() + 1 > 6
+        },
+    ),
+    symptom(
+        Symptom::Ice("Cannot select"),
+        known(
+            "aarch64-windows-variadic-half",
+            Llvm,
+            "LLVM cannot select code for constant half-precision arguments of optimised calls to \
+             variadic functions on Windows, where these go in integer registers",
+            |t, f| {
+                t.file == "aarch64"
+                    && t.rust.contains("windows")
+                    && f.va.is_some()
+                    && all(f).any(|p| has(p, &[Sc::F16, Sc::Bf16]))
+            },
+        ),
     ),
     known(
         "empty-struct-over-aligned",
@@ -553,8 +665,13 @@ pub const KNOWN: &[Known] = &[
         "mips64-complex-float-slots",
         Deliberate,
         "both halves of a `Complex<f32>` claim an argument slot, see `classify_arg`; clang counts \
-         only one for the arguments that follow",
-        |t, f| t.file == "mips64" && f.params.iter().any(|p| complex(p, |s| s == Sc::F32)),
+         only one for the arguments that follow. And if only one slot is left, rustc passes all of a \
+         complex number in integer registers and on the stack, whereas clang uses an FP register",
+        |t, f| {
+            t.file == "mips64"
+                && (f.params.iter().any(|p| complex(p, |s| s == Sc::F32))
+                    || f.params.iter().any(|p| complex(p, |s| s == Sc::F64)) && spills(t, f, 8))
+        },
     ),
     known(
         "mips-complex-int-return",
@@ -850,21 +967,27 @@ pub const KNOWN: &[Known] = &[
             |t, f| t.file == "amdgpu" && f.params.iter().any(Ty::decays),
         ),
     ),
-    known(
-        "arm64_32-sign-extension",
-        Llvm,
-        "without optimisation, LLVM turns sign extension of an argument from 8 or 16 to 64 bits into \
-         nothing, although the caller only extends it to 32 bits",
-        |t, f| {
-            t.name == "arm64_32-watchos"
-                && f.params.iter().any(|t| matches!(scalar(t), Some(Sc::I8 | Sc::I16)))
-        },
+    only(
+        |_, a| matches!(scalar(a), Some(Sc::I8 | Sc::I16)),
+        known(
+            "arm64_32-sign-extension",
+            Llvm,
+            "without optimisation, LLVM turns sign extension of an argument from 8 or 16 to 64 bits into \
+             nothing, although the caller only extends it to 32 bits",
+            |t, f| {
+                t.name == "arm64_32-watchos"
+                    && f.params.iter().any(|t| matches!(scalar(t), Some(Sc::I8 | Sc::I16)))
+            },
+        ),
     ),
-    known(
-        "m68k-sign-extension",
-        Llvm,
-        "with optimisation, LLVM loses the sign extension of 16-bit integers loaded from memory",
-        |t, f| t.file == "m68k" && all(f).any(|t| aggregate_like(t) && has(t, &[Sc::I16])),
+    only(
+        |_, a| has(a, &[Sc::I16]),
+        known(
+            "m68k-sign-extension",
+            Llvm,
+            "with optimisation, LLVM loses the sign extension of 16-bit integers loaded from memory",
+            |t, f| t.file == "m68k" && all(f).any(|t| has(t, &[Sc::I16])),
+        ),
     ),
     symptom(
         Symptom::Crash,
@@ -880,14 +1003,16 @@ pub const KNOWN: &[Known] = &[
         known(
             "vectorcall-long-double",
             Llvm,
-            "LLVM crashes on `f80` arguments of vectorcall functions, and on the way in which clang \
-             passes structs and complex numbers made of `f128`, or larger ones with an `__int128`",
+            "LLVM crashes on `f80` arguments of vectorcall functions, on the way in which clang passes \
+             structs and complex numbers made of `f128`, and outside of Windows, if optimising, on \
+             all structs of more than 16 bytes",
             |t, f| {
+                let win = t.rust.contains("windows");
                 t.is_x86()
                     && f.conv == Conv::Vectorcall
                     && all(f).any(|t| {
                         has(t, &[Sc::F80, Sc::F128])
-                            || t.is_agg() && t.layout(8).0 > 16 && has(t, &[Sc::I128, Sc::U128])
+                            || !win && t.is_agg() && t.layout(8).0 > 16
                     })
             },
         ),
@@ -900,7 +1025,7 @@ pub const KNOWN: &[Known] = &[
             "with optimisation, LLVM crashes in `TargetLowering::LowerCallTo` on thiscall calls that \
              pass a struct on the stack, no matter which compiler they come from",
             |t, f| {
-                x86_32(t) && f.conv == Conv::Thiscall && f.params.iter().any(|p| p.is_agg())
+                x86_32(t) && f.conv == Conv::Thiscall && f.params.iter().any(aggregate_like)
             },
         ),
     ),
@@ -934,6 +1059,14 @@ pub const KNOWN: &[Known] = &[
          does not leave them alone like all others do",
         Symptom::Ice("arg.layout.is_sized()"),
         |t, x| x == X::ForeignUnsized && t.file == "xtensa",
+    ),
+    known_extra(
+        "aarch64-tailcc-stack-size",
+        Llvm,
+        "`extern \"tail\"` on AArch64: goes wrong if the size of a struct that is passed on the stack \
+         is not a multiple of 16",
+        Symptom::Values,
+        |t, x| x == X::Tail && t.file == "aarch64",
     ),
     known_extra(
         "x86-tailcc-aligned-stack",
@@ -979,13 +1112,34 @@ pub fn extra(t: &Target, x: X) -> bool {
     KNOWN.iter().any(|k| (k.extra)(t, x))
 }
 
+/// The type of the argument that a failed check is about: `a1.f0` is in the second one.
+fn argument<'a>(f: &'a Func, path: &str) -> Option<&'a Ty> {
+    let (list, n) = match path.strip_prefix("va") {
+        Some(n) => (f.va.as_ref()?, n),
+        None => (&f.params, path.strip_prefix('a')?),
+    };
+    let end = n.find(|c: char| !c.is_ascii_digit()).unwrap_or(n.len());
+    list.get(n[..end].parse::<usize>().ok()?)
+}
+
 /// The entry that explains why `case` failed, if there is one.
 pub fn explain(t: &Target, case: &Case, kind: &Kind) -> Option<&'static Known> {
     // If the program died without a trace, any function may be at fault. (Layout checks belong to no
     // function either.)
     let failed: Vec<usize> = kind.fails().iter().map(|f| f.func).filter(|i| *i < 2000).collect();
     let blame = |i: usize| failed.is_empty() || kind.class() == "layout" || failed.contains(&i);
-    KNOWN.iter().filter(|k| k.symptom.matches(kind)).find(|k| affects(k, t, case, &blame))
+    let guilty = |k: &Known| {
+        k.culprit.is_none_or(|c| {
+            kind.fails().iter().all(|f| {
+                let arg = case.funcs.get(f.func).and_then(|x| argument(x, &f.path));
+                arg.is_none_or(|a| c(t, a))
+            })
+        })
+    };
+    KNOWN
+        .iter()
+        .filter(|k| k.symptom.matches(kind) && guilty(k))
+        .find(|k| affects(k, t, case, &blame))
 }
 
 /// Would this function keep the program from being built?

@@ -6,74 +6,39 @@ clang can pass types back and forth correctly**. Findings are to be reported, no
 
 ## State
 
-Last campaign (`dev/last-campaign.txt`; seed 8, 60 jobs, 100 s): 8105 programs, 6310 pass, 1560 fail
-(nearly all of them on purpose, as samples of known disagreements), 10 new findings; 5562 of 5727
-regions covered (97.1%), plus 92 that only panic, which leaves 73 to cover or explain. 72 entries in
-`src/known.rs`; 70 have a witness, and those were last checked, successfully, before the most recent
-changes to `irsig.rs` and `known.rs`.
+The last campaign passes (`dev/last-campaign.txt`; seed 21, 60 jobs, 192 s, exit code 0):
 
-`dev/fz.sh 1 8` runs only the sweep and prints a summary. `dev/kinds.sh KIND...` tries the given
-`extra.rs` constructs on all targets, including ones where they are not supported and therefore fail.
+- 18291 programs with 1.9 million value checks, no new findings, none that fail to compile (48 are
+  too large for m68k's branches). 2119 programs fail in a way that `src/known.rs` explains, most of
+  them on purpose, as samples.
+- 5562 of 5727 regions of ABI code are covered (97.1%). Of the others, 93 can only panic, and
+  `expected-uncovered.txt` gives a reason for the remaining 72.
+- All 82 entries of `src/known.rs` have a witness that still fails as described (`abi-fuzz known`).
+
+52 of the 68 targets are executed. These 16 are only compared by their LLVM signatures: arm64ec-windows,
+amdgcn, armv7k-watchos, avr, bpf, csky-linux, i686-darwin, loongarch32-none, msp430, nvptx64,
+powerpc-netbsd, powerpc64-aix, thumbv7a-vexos, thumbv8m-none, xtensa-none, and x86_64-linux-avx512
+(which is executed if the host has AVX-512).
+
+`dev/fz.sh 1 8` runs only the sweep (about 100 s with 60 jobs) and prints a summary; its arguments are
+seconds and seed. `dev/kinds.sh KIND...` tries the given `extra.rs` constructs on all targets,
+including ones where they are not supported and therefore fail.
 
 ## Open items
 
-1. Witnesses are missing for `empty-struct-over-aligned`, `powerpc-small-struct-return` and
-   `nvptx-overaligned-kernel`, so `abi-fuzz known` currently fails. Signatures that show them:
-   powerpc64le `fn(i32, struct{} align 16, i32)`, powerpc-netbsd `fn() -> struct{i32}`, nvptx64
-   kernel with a `struct align 32`.
-2. The 10 new findings of the last campaign:
-   - **i586/i686 thiscall, `fn(struct{i32})`, clang at -O1 and up:** clang itself crashes on the
-     calling side, in `TargetLowering::LowerCallTo`. Any small struct does it; stdcall and fastcall
-     are fine. Needs an entry in `known.rs` (side `Llvm`, `Symptom::Crash`).
-   - **thumbv7a-vexos, struct with a vector after `i32`/`i64` fields:** false alarm. `irsig.rs`
-     aligns vectors to 16 bytes when computing the size of a `byval`, but on Arm it is 8.
-   - **msp430 and AIX, `fn() -> transparent union of bool`:** false alarm. `i1 zeroext` and
-     `i8 zeroext` mean the same for 0 and 1. Already handled for parameters, not for return values.
-   - **avr, `Deduce`:** a stale corpus entry. `load_corpus` should drop cases that are not legal.
-3. A few programs are rejected with `E0308: mismatched types`: in the `Method` template in
-   `extra.rs`, `self.0` finds the field of the smart pointer instead of that of the pointee.
-4. Write `expected-uncovered.txt` (`file | source line | reason`), see below.
-5. Rerun `cargo test --release`, `abi-fuzz known`, and a longer campaign with a random phase.
-6. Once, clang ran for over 20 seconds on an arm64-apple-macosx program. Not reproduced.
-
-`scripts/setup.sh`: the `binutils` step was tested from scratch. The commands of the `compiler` and
-`llvm` steps are the ones the tools were built with, but the script itself has not been run from
-scratch on a clean machine.
-
-## Uncovered regions
-
-Can still be reached:
-- `callconv/mod.rs` 1049 (`layout_is_noundef`): a struct of at most 8 bytes, with `Memory`
-  representation and padding inside, such as `{i8, i16, i8}`, passed with the Rust ABI.
-
-Unreachable, with the reason (checked in the code unless marked with `?`):
-- `rustc_abi/callconv.rs` 31: a sized type without data has size 0 and is ignored before that. 191:
-  all callers handle unsized types first.
-- `rustc_codegen_llvm/abi.rs` 112: only for LLVM before 23. 285: `store` is never called for ignored
-  values; `make_return_place` and `store_fn_arg` handle them. 584 and `callconv/mod.rs` 482-490:
-  `make_indirect_addrspace` has no callers. 808: `PassMode::Pair` is only made from `ScalarPair`.
-  889-893: kernels cannot be called. 939-945: needs an `extern "C"` function with an `llvm.*` name,
-  which `rustc_monomorphize/src/mono_checks/abi_check.rs` rejects.
-- `rustc_codegen_ssa/mir/va_arg.rs` 419, 444: `is_indirect` is a constant `false`. 494: `f128` is
-  `indirect`, so `is_single_fp_element` is not evaluated. 507, 639, 640, 677, 1137, 1168, 1215, 1230:
-  no type of that kind implements `VaArgSafe` there (`Complex` only does on x86). 1294: only custom
-  targets, and it panics right after.
-- `callconv/mod.rs` 219: whether an argument is `inreg` follows from the arguments before it, which
-  have been compared already. 224 `?`: extension follows from the primitive type and from being
-  `bool`, which `LayoutData::eq_abi` compares first. 501: only called for ignored arguments.
-  622-628: `is_sized_indirect` and `is_unsized_indirect` are only used by the GCC backend.
-- `bpf.rs` 10, `nvptx64.rs` 104, 109, 134, `xtensa.rs` 23, 60: zero-sized types never get there unless
-  `passes_zsts` returns true. `nvptx64.rs` 129, 130: the type is `()` or `!`, which are zero-sized.
-- `loongarch.rs` 429: no built-in target has the `f` ABI. `sparc64.rs` 75: scalable vectors only exist
-  on AArch64 and RISC-V. `abi_map.rs` 63: no built-in SPIR-V target.
-- `x86.rs` 320: `free_regs == 0` returned earlier. 346: zero-sized types are ignored. `x86_win32.rs`
-  52, 61: all targets that use it have `abi_return_struct_as_int`. `x86_64.rs` 154: `X87Up` only
-  follows `X87`, and misaligned fields have been moved to memory.
-- `rustc_ty_utils/abi.rs` 611, 618 `?`: neither code generation nor the interpreter asks for the ABI
-  of an intrinsic. `count_ones` in a constant did not reach it.
-
-When matching generic lines such as `return;` or `}`, the allowlist should also look at the line
-before, or an entry would hide unrelated code.
+- A clean campaign means that *this* seed and duration found nothing. The last three longer runs, with
+  other seeds, each turned up something at first. Run more of them:
+  `abi-fuzz fuzz --seconds 3600 --seed N`.
+- Entries in `known.rs` match by signature, so they can hide other problems in the same function.
+  `only(...)` restricts an entry to arguments of certain types; four entries use it. When that was
+  added, two disagreements on mips64 came to light. `x86-fastcall-*`, `gpu-and-micro-aggregates`,
+  `x86-regparm` and `powerpc-sparc-complex` are broad and would be next. Conversely, many entries
+  match signatures that work (see the "passed" column).
+- Nothing has been reported upstream yet, and it was not checked whether issues exist already.
+- Once, clang ran for over 20 seconds on an arm64-apple-macosx program. Not reproduced.
+- `scripts/setup.sh`: the `binutils` step was tested from scratch. The commands of the `compiler` and
+  `llvm` steps are the ones the tools were built with, but the script has not been run from scratch
+  on a clean machine.
 
 ## Findings worth reporting
 
@@ -85,6 +50,11 @@ before, or an entry would hide unrelated code.
   powerpc64le-linux and powerpc64-musl. `HomogeneousAggregate::merge` in
   `compiler/rustc_abi/src/callconv.rs` compares whole `Reg`s, including `hint_vector_elem`, a field
   that came with commit `6f428df8dfe` (2026-04-08) and is documented to be an optimisation hint.
+- **`sparc64-hidden-pointer`:** `extern "C" fn(S) -> Big` on sparc64-linux, where `S` is aligned to 16
+  bytes and `Big` is larger than 32 bytes, for example `#[repr(C, align(16))] struct S(u64, u64)` and
+  `[u64; 5]` in a struct. All of `S` arrives wrong, in both directions. `compute_ret_abi` in
+  `callconv/sparc64.rs` passes `&mut 0` as the argument position, so the register for the hidden
+  return pointer is not counted.
 - `mips64-missing-extension`, `riscv-loongarch-stack-extension`: narrow integers are not extended.
 - `riscv-loongarch-float-pointer-pair`: `struct { float; void * }`.
 - `x86-fastcall-i64`, `x86-fastcall-small-struct`: registers are counted differently.
@@ -104,4 +74,7 @@ Entries marked `Deliberate` or `Unspecified` are not rustc bugs, and `Llvm` ones
   the affected crates and `rustc_driver` from `build/abi-fuzz/rust/*/stage1-rustc/*/release/build`.
 - The IR oracle needs machine code as a reference: when it disagrees with the executed targets,
   compare assembly before believing it. 32-bit PowerPC `byval`, for example, is just a pointer.
+- A construct whose programs never compile looks like one that never fails. Trait objects were not
+  tested at all for a while because of that; now a campaign fails if programs are rejected.
+- The GitHub repository uses SHA-256, so a local one needs `git init --object-format=sha256`.
 - Crashing test programs used to leave gigabytes of core dumps; `disable_core_dumps` prevents that.

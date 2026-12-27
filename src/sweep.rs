@@ -108,6 +108,11 @@ fn funcs(t: &Target, p: &Palette) -> Vec<Func> {
     }
     for l in leaves(p) {
         out.push(plain(Conv::C, &l));
+        // The pointer to a large return value takes up a register, too.
+        let big = st(&[&Ty::S(Sc::I64); 6]);
+        for a in [l.clone(), st(&[&l])] {
+            out.push(func(Conv::C, vec![a.clone(), i32.clone(), a], Some(big.clone())));
+        }
         // Run out of registers, with and without a misaligned start.
         out.push(func(Conv::C, vec![l.clone(); 12], None));
         out.push(func(Conv::C, [vec![i32.clone()], vec![l.clone(); 9]].concat(), None));

@@ -457,13 +457,13 @@ impl Extra {
             X::Gen => {
                 let (y, cr) = (&p.ret_expr, p.check_ret(e, "r"));
                 let id = e.check_id("end");
-                main!("    let mut g = gen move {{ unsafe {{ yield {y}; }} }};");
+                main!("    let mut g = gen move {{ unsafe {{ let y: {ret} = {y}; yield y; }} }};");
                 main!("    if let Some(r) = g.next() {{\n{cr}    }}\n    abi_check(g.next().is_none() as u32, {id});");
             }
             X::AsyncGen => {
                 let (y, cr) = (&p.ret_expr, p.check_ret(e, "r"));
                 let id = e.check_id("end");
-                main!("    let g = async gen move {{ unsafe {{ yield {y}; }} }};\n    let mut g = core::pin::pin!(g);");
+                main!("    let g = async gen move {{ unsafe {{ let y: {ret} = {y}; yield y; }} }};\n    let mut g = core::pin::pin!(g);");
                 main!("    let mut cx = core::task::Context::from_waker(core::task::Waker::noop());");
                 main!("    use core::async_iter::AsyncIterator;");
                 main!("    if let core::task::Poll::Ready(Some(r)) = g.as_mut().poll_next(&mut cx) {{\n{cr}    }}");

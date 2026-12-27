@@ -120,7 +120,12 @@ pub fn run(cmd: &mut Command, dir: &Path, tag: &str, timeout: Duration) -> Outpu
         signal: status.signal(),
         timed_out,
         stdout: std::fs::read(&op).unwrap_or_default(),
-        stderr: String::from_utf8_lossy(&stderr[..stderr.len().min(200_000)]).into_owned(),
+        // If there is too much of it, do not leave half a line at the end.
+        stderr: String::from_utf8_lossy(match stderr.get(..200_000) {
+            Some(s) => &s[..s.iter().rposition(|b| *b == b'\n').unwrap_or(s.len())],
+            None => &stderr,
+        })
+        .into_owned(),
     }
 }
 
