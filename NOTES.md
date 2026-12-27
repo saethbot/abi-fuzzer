@@ -53,10 +53,7 @@ including ones where they are not supported and therefore fail.
   broad. Anything that the former hides should also show up on the i686 targets without regparm. Conversely, many entries match signatures that work (see the "passed"
   column). A wrong return value is no longer blamed on entries about arguments:
   `x86-fastcall-small-struct` had hidden `vectorcall-hva` on Linux that way.
-- Nothing has been reported upstream yet. A search for existing issues on 2026-12-27 found one for
-  `mixed-vector-aggregate`, and rust-lang/rust#164207 and #164912 for the same panic as
-  `x86_64-windows-empty-return` (the latter is closed, but it still happens here). For the others,
-  only a few phrases were tried, so search again before reporting.
+- Nothing has been reported upstream yet. See "Upstream" below for what others have reported.
 - Once, clang ran for over 20 seconds on an arm64-apple-macosx program. Not reproduced.
 - `irsig.rs` treats narrow integers as whole registers on big-endian targets other than MIPS, too, so
   the audit cannot tell on which side of a register a value is.
@@ -149,6 +146,25 @@ with GCC about these, so they do not show up in campaigns:
   `struct { v2i v; }` to 8.
 
 Entries marked `Deliberate` or `Unspecified` are not rustc bugs, and `Llvm` ones are not rustc's.
+
+### Upstream
+
+What a search on 2026-12-27 found. Entries that are not listed may still have been reported: for most of
+rustc's, only a few phrases were tried, so search again before reporting.
+
+| Entry | Issue or pull request |
+|---|---|
+| `mixed-vector-aggregate` | rust-lang/rust#167592; #167595 fixes it (open) |
+| `x86_64-windows-empty-return` | rust-lang/rust#164207 (open) and #164912 (closed) are the same panic |
+| `x86-32-preserve-most-unwind` | llvm/llvm-project#113401 (open), a comment has the same example |
+| `x86-32-preserve-most-return` | not found, but it has the same cause |
+| `preserve-most-return` | llvm/llvm-project#248319; #248816 fixes RISC-V. LoongArch was said to be unfixed |
+| `vectorcall-tail-call` | llvm/llvm-project#254126 (open) |
+| `m68k-miscompilation` (flags) | llvm/llvm-project#152816, meant to be fixed by #168485, but seen with LLVM 23.1.8; #213564 (open) |
+| `x86_64-avx-union` and others on x86-64 | llvm/llvm-project#221746 (open) rewrites the classification; not tried |
+| variadic functions on Hexagon | llvm/llvm-project#251324 (open); does not mention empty structs |
+| `empty-struct` on sparc64 | llvm/llvm-project#217065 (open) is about how clang passes these |
+| `sparc64-slot-count` | not found. The code came with llvm/llvm-project#155829 |
 
 ## Lessons
 
