@@ -190,8 +190,17 @@ fn clang_failure(o: &Output) -> Kind {
         let msg = e
             .lines()
             .find(|l| l.contains("Assertion") || l.contains("LLVM ERROR") || l.contains("UNREACH"))
-            .unwrap_or("clang crashed");
-        return Kind::ClangCrash(msg.to_string());
+            .map(str::to_string)
+            .or_else(|| {
+                // What follows this are addresses.
+                e.contains("Cannot select").then(|| "clang crashed: Cannot select".to_string())
+            })
+            .or_else(|| {
+                let pass = e.lines().rev().find_map(|l| l.split_once("Running pass '"))?.1;
+                Some(format!("clang crashed in pass '{}'", pass.split('\'').next()?))
+            })
+            .unwrap_or_else(|| "clang crashed".into());
+        return Kind::ClangCrash(msg);
     }
     Kind::ClangReject(first_error(e))
 }

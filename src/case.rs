@@ -163,8 +163,8 @@ impl Func {
             va.truncate(8);
             if !matches!(self.conv, Conv::C | Conv::Sysv64 | Conv::Win64)
                 || p.va_scalars.is_empty()
-                // Clang does not have `__builtin_sysv_va_list` there.
-                || self.conv == Conv::Sysv64 && t.rust.contains("msvc")
+                // Clang does not have a `__builtin_sysv_va_list`.
+                || self.conv == Conv::Sysv64 && t.rust.contains("windows")
             {
                 self.conv = Conv::C;
             }

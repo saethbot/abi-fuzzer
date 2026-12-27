@@ -806,9 +806,6 @@ impl<'a> Emitter<'a> {
                 Conv::Win64 if !self.t.name.contains("windows") => {
                     ("__builtin_ms_va_list", "__builtin_ms_va_start", "__builtin_ms_va_end")
                 }
-                Conv::Sysv64 if self.t.name.contains("windows") => {
-                    ("__builtin_sysv_va_list", "__builtin_sysv_va_start", "__builtin_sysv_va_end")
-                }
                 _ => ("__builtin_va_list", "__builtin_va_start", "__builtin_va_end"),
             };
             writeln!(body, "  {list} ap;\n  {start}(ap, 0);").unwrap();

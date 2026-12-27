@@ -51,7 +51,7 @@ pub enum Symptom {
     Layout,
     /// Both of the above.
     LayoutOrValues,
-    /// rustc crashes with a message that contains this. (It may also have the first symptom.)
+    /// Either compiler crashes with a message that contains this.
     Ice(&'static str),
     /// Either compiler is killed by a signal.
     Crash,
@@ -62,7 +62,7 @@ pub enum Symptom {
 impl Symptom {
     fn matches(self, k: &Kind) -> bool {
         match (self, k) {
-            (Symptom::Ice(m), Kind::RustIce(e)) => e.contains(m),
+            (Symptom::Ice(m), Kind::RustIce(e) | Kind::ClangCrash(e)) => e.contains(m),
             (Symptom::Crash, Kind::RustIce(e)) => {
                 e.contains("killed by signal") || e.contains("LLVM ERROR")
             }
@@ -258,7 +258,9 @@ fn spills(t: &Target, f: &Func, n: u32) -> bool {
         .map(|p| {
             let words = p.layout(t.ptr).0.div_ceil(t.ptr);
             // Large values are passed by reference; doubleword-aligned ones may skip a register.
-            if words > 2 { 1 } else if words == 2 { 3 } else { 1 }
+            if words > 2 && t.file == "mips64" {
+                words + 1
+            } else if words > 2 { 1 } else if words == 2 { 3 } else { 1 }
         })
         .sum();
     used > n
@@ -741,6 +743,31 @@ pub const KNOWN: &[Known] = &[
             t.file == "mips64"
                 && (f.params.iter().any(|p| complex(p, |s| s == Sc::F32))
                     || f.params.iter().any(|p| complex(p, |s| s == Sc::F64)) && spills(t, f, 8))
+        },
+    ),
+    known(
+        "sparc64-float-before-aligned",
+        Llvm,
+        "structs that are aligned to 16 bytes go in an even-numbered slot. To know how many slots are in \
+         use, `SparcV9ABIInfo::classifyType` in clang adds up `Size / 64`, which is 0 for a `float`. rustc \
+         rounds up. (GCC was not available for sparc64)",
+        |t, f| {
+            let mut floats = f.params.iter().skip_while(|p| scalar(p) != Some(Sc::F32));
+            t.file == "sparc64"
+                && floats.any(|p| p.is_agg() && !empty(p) && p.layout(8).1 >= 16)
+        },
+    ),
+    known(
+        "x86_64-softfloat-variadic-aligned",
+        Llvm,
+        "clang (and rustc, which does the same) counts floats as SSE registers even if they are passed in \
+         integer registers, and so is wrong about how many of those are left. If an aligned struct in the \
+         variable part has to go on the stack because of that, it is not aligned there, but `va_arg` \
+         expects it to be. C to C only works if there happens to be a copy at that address",
+        |t, f| {
+            t.name == "x86_64-softfloat"
+                && f.params.iter().any(|p| has(p, &[Sc::F32, Sc::F64]))
+                && f.va.iter().flatten().any(|p| p.is_agg() && p.layout(8).1 >= 16)
         },
     ),
     known(
