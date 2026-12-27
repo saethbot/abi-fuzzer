@@ -14,7 +14,7 @@ The last campaign passes (`dev/last-campaign.txt`; seed 91, 60 jobs, 243 s, exit
 - 5564 of 5727 regions of ABI code are covered (97.2%). Of the others, 92 can only panic, and
   `expected-uncovered.txt` gives a reason for the remaining 71.
 
-All 97 entries of `src/known.rs` have a witness that still fails as described (`abi-fuzz known`).
+All 100 entries of `src/known.rs` have a witness that still fails as described (`abi-fuzz known`).
 Everything that the following runs found has been explained or fixed as well:
 
 | Run on 2026-12-27 | Programs | New findings |
@@ -26,6 +26,7 @@ Everything that the following runs found has been explained or fixed as well:
 | Audit, 300 s, seed 9 | 44032 | 0 |
 | Campaign, 2700 s, seed 81 | 263804 | 11 |
 | Campaign, 60 s, seed 91 | 19887 | 0 |
+| Campaign, 3600 s, seed 101 | 357913 | 4 |
 
 52 of the 68 targets are executed. These 16 are only compared by their LLVM signatures: arm64ec-windows,
 amdgcn, armv7k-watchos, avr, bpf, csky-linux, i686-darwin, loongarch32-none, msp430, nvptx64,
@@ -79,6 +80,24 @@ including ones where they are not supported and therefore fail.
   Such a union arrives wrong on aarch64-linux and on 32-bit Arm, if an odd number of registers is in
   use before it. `layout_of_union` in `compiler/rustc_abi/src/layout.rs` lacks the special case for
   `unadjusted_abi_align` that `univariant` has. Needs the unstable `transparent_unions`.
+- **`avr-dropped-varargs`:** rustc silently leaves out all variadic arguments of a call on AVR, without
+  optimisation. Both functions have to be in the same codegen unit, in this order:
+
+  ```rust
+  unsafe extern "C" {
+      fn takes_fn(f: Option<extern "C" fn()>);
+      fn variadic(p: Option<&'static u8>, ...);
+  }
+  pub unsafe fn first() { takes_fn(None) }
+  pub unsafe fn second(x: i32) { variadic(None, x) }
+  ```
+
+  The second call becomes `call void (ptr, ...) @variadic(ptr null)`. There are two causes. The first is
+  specific to targets with several address spaces: `scalar_lltypes` in rustc_codegen_llvm/src/type_of.rs
+  caches LLVM types by Rust type, but `Primitive::to_ty` in rustc_middle/src/ty/layout.rs returns
+  `*mut ()` for the tag of an `Option` of a pointer in any address space. The second is not: if a fixed
+  argument has an unexpected type, `check_call` in rustc_codegen_llvm/src/builder.rs uses `iter::zip` with
+  the parameter types, which stops at the end of the fixed ones. No other way to get there is known.
 - `mips64-missing-extension`, `riscv-loongarch-stack-extension`: narrow integers are not extended.
 - `riscv-loongarch-float-pointer-pair`: `struct { float; void * }`.
 - `x86-fastcall-small-struct`, `x86-fastcall-i64-msvc`: which arguments use up `ecx` and `edx` depends
@@ -108,6 +127,9 @@ For clang and LLVM:
   for example `struct { __int128 i; }`. Clang does not count the `float` as an argument slot (`Size / 64`
   in `SparcV9ABIInfo::classifyType`) and does not skip one to align `S`. With `void f(int, __int128,
   struct S)`, it skips one too many, because it does not count the one that LLVM skips for the `__int128`.
+- `x86-interrupt-fpo`: interrupt handlers with debug information for `i686-pc-windows-msvc`. This needs a
+  build of LLVM with `LLVM_UNREACHABLE_OPTIMIZE=OFF`, like rustc's, or with assertions.
+- `vectorcall-i128-vector`: on x86-64 Windows, clang crashes on a call with `struct { v1ti v; }`.
 - `hexagon-variadic-empty`: `va_arg` for empty structs, which are not passed.
 - `x86_64-softfloat-register-count`: without SSE, LLVM passes floats in integer registers, but clang does
   not expect that, and is not even consistent with itself as a result. GCC passes them on the stack.
@@ -159,6 +181,7 @@ rustc's, only a few phrases were tried, so search again before reporting.
 | `x86-32-preserve-most-unwind` | llvm/llvm-project#113401 (open), a comment has the same example |
 | `x86-32-preserve-most-return` | not found, but it has the same cause |
 | `preserve-most-return` | llvm/llvm-project#248319; #248816 fixes RISC-V. LoongArch was said to be unfixed |
+| `avr-dropped-varargs` | not found |
 | `vectorcall-tail-call` | llvm/llvm-project#254126 (open) |
 | `m68k-miscompilation` (flags) | llvm/llvm-project#152816, meant to be fixed by #168485, but seen with LLVM 23.1.8; #213564 (open) |
 | `x86_64-avx-union` and others on x86-64 | llvm/llvm-project#221746 (open) rewrites the classification; not tried |
@@ -179,6 +202,8 @@ rustc's, only a few phrases were tried, so search again before reporting.
   this happened depended on the element type. `abi-fuzz audit` looks for such cases by comparing
   signatures on targets that are executed. To check that it works, disable the entry for this union:
   the audit has to report it.
+- A crash that only rustc has, and clang does not with the same IR, can still be LLVM's fault: only rustc's
+  LLVM traps in `llvm_unreachable`.
 - "It fails at some optimisation levels only, so it is a miscompilation" does not work as a rule: the
   ones on m68k fail at all levels.
 - For a while, `gpu-and-micro-aggregates` covered six targets with one explanation and blamed rustc for

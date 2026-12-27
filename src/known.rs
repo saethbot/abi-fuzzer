@@ -505,6 +505,20 @@ pub const KNOWN: &[Known] = &[
          the alignment for them. C to C only works if the stack happens to be aligned",
         |t, f| t.file == "hexagon" && f.va.iter().flatten().any(empty),
     ),
+    known(
+        "avr-dropped-varargs",
+        Rustc,
+        "if a fixed argument does not have the expected LLVM type, `check_call` in \
+         rustc_codegen_llvm/src/builder.rs replaces the arguments by as many as there are fixed \
+         parameters, and the variadic ones are lost. This happens to `None` on AVR, where functions \
+         have their own address space: the tag of `Option<&T>` and `Option<fn()>` has the type \
+         `*mut ()` in both cases (`Primitive::to_ty`), and `scalar_lltypes` caches the LLVM type of \
+         whichever comes first",
+        |t, f| {
+            let nullable = |p: &Ty| has(p, &[Sc::OptRef, Sc::OptFn]);
+            t.file == "avr" && f.va.is_some() && f.params.iter().any(nullable)
+        },
+    ),
     symptom(
         Symptom::Ice("alignment mismatch between ABI and layout"),
         known(
@@ -1080,6 +1094,15 @@ pub const KNOWN: &[Known] = &[
         |_, x| x == X::Cold,
     ),
     known_extra(
+        "x86-interrupt-fpo",
+        Llvm,
+        "interrupt handlers save the XMM registers, but on 32-bit Windows with CodeView debug \
+         information, `X86AsmPrinter::EmitSEHInstruction` considers `SEH_SaveXMM` unreachable. In a \
+         regular build of clang, this goes unnoticed, since `llvm_unreachable` does not trap there",
+        Symptom::Ice("killed by signal"),
+        |t, x| x == X::Interrupt && t.name == "i686-windows-msvc",
+    ),
+    known_extra(
         "llvm-intrinsic-elementtype",
         Rustc,
         "calls to `extern \"llvm-intrinsic\"` functions do not go through `FnAbi`, so the \
@@ -1243,6 +1266,23 @@ pub const KNOWN: &[Known] = &[
                 t.is_x86()
                     && f.conv == Conv::Vectorcall
                     && all(f).any(|t| has(t, &[Sc::F80, Sc::F128]))
+            },
+        ),
+    ),
+    symptom(
+        Symptom::Crash,
+        known(
+            "vectorcall-i128-vector",
+            Llvm,
+            "on x86-64 Windows, LLVM crashes on calls of vectorcall functions with a struct that \
+             contains a vector of one `i128`",
+            |t, f| {
+                t.rust.starts_with("x86_64")
+                    && t.rust.contains("windows")
+                    && f.conv == Conv::Vectorcall
+                    && all(f).any(|t| {
+                        t.is_agg() && t.any(&|t| matches!(t, Ty::Vector(Sc::I128 | Sc::U128, _)))
+                    })
             },
         ),
     ),

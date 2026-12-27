@@ -330,6 +330,17 @@ void *memset(void *d, int c, usize n) {
     *dp++ = c;
   return d;
 }
+#ifdef __APPLE__
+// LLVM turns loops into calls of these on macOS.
+#define MEMSET_PATTERN(size) \
+  void memset_pattern##size(void *d, const void *p, usize n) { \
+    for (usize i = 0; i < n; i++) \
+      ((volatile u8 *)d)[i] = ((const u8 *)p)[i % size]; \
+  }
+MEMSET_PATTERN(4)
+MEMSET_PATTERN(8)
+MEMSET_PATTERN(16)
+#endif
 int memcmp(const void *a, const void *b, usize n) {
   const volatile u8 *x = a, *y = b;
   for (; n--; x++, y++)
