@@ -11,7 +11,7 @@ See [NOTES.md](NOTES.md) for the state of things, the findings so far, and what 
 
 ## Setup
 
-This needs an x86-64 Linux host, about 13 GB of disk space on top of the sources, a recent cargo (from
+This needs an x86-64 Linux host, about 15 GB of disk space including the sources, a recent cargo (from
 rustup, for example), cmake, ninja, make, a C++ compiler, python3, curl, and `qemu-user-static`
 (tested with 11.2; if it is not in the `PATH`, set `ABIFUZZ_QEMU` to the directory with the
 `qemu-*-static` binaries when running the script). The repository has to be cloned into a

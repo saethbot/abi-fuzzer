@@ -20,6 +20,12 @@ amdgcn, armv7k-watchos, avr, bpf, csky-linux, i686-darwin, loongarch32-none, msp
 powerpc-netbsd, powerpc64-aix, thumbv7a-vexos, thumbv8m-none, xtensa-none, and x86_64-linux-avx512
 (which is executed if the host has AVX-512).
 
+This was reproduced from scratch on 2026-12-27 by following the README: fresh clones, an empty cargo
+cache, and none of the earlier builds. The coverage was the same to the region, all 82 known
+disagreements failed as described, and there were no new findings. With 64 processors, LLVM took 12
+minutes, rustc 3 (at the same time), `setup.sh tool` 3, and the campaign 3. It was the same machine
+and distribution (Arch Linux), so other systems are untested.
+
 `dev/fz.sh 1 8` runs only the sweep (about 100 s with 60 jobs) and prints a summary; its arguments are
 seconds and seed. `dev/kinds.sh KIND...` tries the given `extra.rs` constructs on all targets,
 including ones where they are not supported and therefore fail.
@@ -36,9 +42,6 @@ including ones where they are not supported and therefore fail.
   match signatures that work (see the "passed" column).
 - Nothing has been reported upstream yet, and it was not checked whether issues exist already.
 - Once, clang ran for over 20 seconds on an arm64-apple-macosx program. Not reproduced.
-- `scripts/setup.sh`: the `binutils` step was tested from scratch. The commands of the `compiler` and
-  `llvm` steps are the ones the tools were built with, but the script has not been run from scratch
-  on a clean machine.
 
 ## Findings worth reporting
 
