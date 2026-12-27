@@ -5,7 +5,7 @@
 //! file is fixed for a given compiler binary. Which counters belong to ABI code is worked out once,
 //! from the coverage mapping, by `prepare`.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
@@ -339,6 +339,10 @@ pub struct Region {
     pub end_line: usize,
     /// The first source line, trimmed. Used to match the allowlist, since line numbers move.
     pub text: String,
+    /// The line before that, also trimmed.
+    pub before: String,
+    /// The first line of the function it is in.
+    pub func: String,
 }
 
 pub struct Report {
@@ -385,10 +389,23 @@ pub fn report(tools: &Tools, raw: &Path) -> Result<Report, String> {
             let t = std::fs::read_to_string(repo.join(file)).unwrap_or_default();
             t.lines().map(str::to_string).collect()
         });
-        let t = lines.get(l0 - 1).map_or("", |s| s.trim()).to_string();
-        uncovered.push(Region { file: file.clone(), line: *l0, col: *c0, end_line: *l1, text: t });
+        let at = |i: usize| lines.get(i).map_or("", |s| s.trim()).to_string();
+        uncovered.push(Region {
+            file: file.clone(),
+            line: *l0,
+            col: *c0,
+            end_line: *l1,
+            text: at(l0 - 1),
+            before: at(l0.wrapping_sub(2)),
+            func: (0..*l0).rev().map(at).find(|l| is_fn(l)).unwrap_or_default(),
+        });
     }
     Ok(Report { files, uncovered })
+}
+
+/// Is this the first line of a function?
+fn is_fn(line: &str) -> bool {
+    line.starts_with("fn ") || line.starts_with("pub") && line.contains(" fn ")
 }
 
 /// Code that diverges by design. Reaching it would be an internal compiler error, which the fuzzer
@@ -412,38 +429,100 @@ pub fn is_diverging(tools: &Tools, r: &Region) -> bool {
     })
 }
 
-/// `expected-uncovered.txt`: `file | source line | reason`.
-pub struct Allowlist(Vec<(String, String, String)>);
+/// `expected-uncovered.txt`: a reason, followed by indented lines of the form `file | source line`
+/// that it applies to. If the source line is something like `return;`, it can be written as
+/// `line before >> source line`, so that it does not match all others in that file. The first line of
+/// a function stands for all of it.
+pub struct Allowlist(Vec<Allowed>);
+
+struct Allowed {
+    file: String,
+    before: Option<String>,
+    text: String,
+    reason: String,
+}
+
+impl Allowed {
+    fn matches(&self, r: &Region) -> bool {
+        r.file.ends_with(&self.file)
+            && (r.text == self.text || is_fn(&self.text) && r.func == self.text)
+            && self.before.as_ref().is_none_or(|b| *b == r.before)
+    }
+}
 
 impl Allowlist {
     pub fn load(path: &Path) -> Result<Allowlist, String> {
-        let text = std::fs::read_to_string(path).unwrap_or_default();
-        let mut v = vec![];
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Allowlist::parse(&text).map_err(|e| format!("{}:{e}", path.display()))
+    }
+
+    fn parse(text: &str) -> Result<Allowlist, String> {
+        let mut v: Vec<Allowed> = vec![];
+        let (mut reason, mut used) = (String::new(), true);
         for (i, l) in text.lines().enumerate() {
             if l.trim().is_empty() || l.starts_with('#') {
                 continue;
             }
-            let p: Vec<&str> = l.splitn(3, " | ").map(str::trim).collect();
-            if p.len() != 3 || p[2].is_empty() {
-                return Err(format!("{}:{}: expected `file | line | reason`", path.display(), i + 1));
+            if !l.starts_with(' ') {
+                if used {
+                    reason.clear();
+                }
+                reason = format!("{reason} {l}").trim().to_string();
+                used = false;
+                continue;
             }
-            v.push((p[0].to_string(), p[1].to_string(), p[2].to_string()));
+            let (file, line) =
+                l.trim().split_once(" | ").ok_or(format!("{}: expected `file | line`", i + 1))?;
+            if reason.is_empty() {
+                return Err(format!("{}: no reason", i + 1));
+            }
+            let (before, text) = match line.split_once(" >> ") {
+                Some((b, t)) => (Some(b.to_string()), t),
+                None => (None, line),
+            };
+            let (file, text) = (file.to_string(), text.to_string());
+            v.push(Allowed { file, before, text, reason: reason.clone() });
+            used = true;
         }
         Ok(Allowlist(v))
     }
 
     pub fn reason(&self, r: &Region) -> Option<&str> {
-        self.0.iter().find(|(f, t, _)| r.file.ends_with(f.as_str()) && r.text == *t).map(|e| &*e.2)
+        self.0.iter().find(|a| a.matches(r)).map(|a| &*a.reason)
     }
 
     /// Entries that no longer match anything: covered now, or the code changed.
     pub fn stale(&self, regions: &[Region]) -> Vec<String> {
-        let live: HashSet<(String, String)> =
-            regions.iter().map(|r| (r.file.clone(), r.text.clone())).collect();
-        self.0
-            .iter()
-            .filter(|(f, t, _)| !live.iter().any(|(rf, rt)| rf.ends_with(f.as_str()) && rt == t))
-            .map(|(f, t, _)| format!("{f} | {t}"))
-            .collect()
+        let unused = self.0.iter().filter(|a| !regions.iter().any(|r| a.matches(r)));
+        unused.map(|a| format!("{} | {}", a.file, a.text)).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allowlist() {
+        let a = "# comment\nwhy\nnot\n  a.rs | x | y => 1,\n  b.rs | if z { >> return;\nother\n  c.rs | }\n";
+        let a = Allowlist::parse(a).unwrap();
+        let r = |file: &str, before: &str, text: &str| Region {
+            file: format!("src/{file}"),
+            line: 1,
+            col: 1,
+            end_line: 1,
+            text: text.into(),
+            before: before.into(),
+            func: "fn f() {".into(),
+        };
+        assert_eq!(a.reason(&r("a.rs", "", "x | y => 1,")), Some("why not"));
+        assert_eq!(a.reason(&r("b.rs", "if z {", "return;")), Some("why not"));
+        assert_eq!(a.reason(&r("b.rs", "if q {", "return;")), None);
+        assert_eq!(a.reason(&r("c.rs", "", "}")), Some("other"));
+        let f = Allowlist::parse("never called\n  a.rs | fn f() {\n").unwrap();
+        assert_eq!(f.reason(&r("a.rs", "", "}")), Some("never called"));
+        assert_eq!(f.reason(&r("b.rs", "", "}")), None);
+        assert_eq!(a.stale(&[r("c.rs", "", "}")]).len(), 2);
+        assert!(Allowlist::parse("  a.rs | x").is_err());
     }
 }

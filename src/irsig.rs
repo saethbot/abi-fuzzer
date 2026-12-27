@@ -188,7 +188,7 @@ impl<'a> Module<'a> {
                 for spec in dl.trim_end_matches('"').split('-') {
                     let k = spec.chars().next().unwrap_or(' ');
                     let mut it = spec[1.min(spec.len())..].split(':');
-                    if "if".contains(k)
+                    if "ifv".contains(k)
                         && let (Some(Ok(bits)), Some(Ok(al))) =
                             (it.next().map(str::parse), it.next().map(str::parse::<u32>))
                     {
@@ -214,7 +214,8 @@ impl<'a> Module<'a> {
             LTy::Ptr => (self.ptr, self.ptr),
             LTy::Vec(n, e) => {
                 let s = (n * self.layout(e).0).next_power_of_two();
-                (s, s)
+                // On Arm, for example, 16-byte vectors are only aligned to 8.
+                (s, self.aligns.get(&('v', s * 8)).copied().unwrap_or(s).max(1))
             }
             LTy::Arr(n, e) => {
                 let (s, a) = self.layout(e);
@@ -289,10 +290,7 @@ impl<'a> Module<'a> {
             None => self.flatten(&ty, &mut out),
         }
         for s in &mut out {
-            // Zero-extending one bit or eight bits comes to the same thing for a value of 0 or 1.
-            if s.ty == "i1" && ext == Some('z') {
-                s.ty = "i8".into();
-            }
+            widen_bool(s, ext);
             s.ext = ext;
             s.inreg = inreg;
         }
@@ -338,6 +336,7 @@ impl<'a> Module<'a> {
         let mut rets = vec![];
         self.flatten(&ret, &mut rets);
         for s in &mut rets {
+            widen_bool(s, ext);
             s.ext = ext;
             s.inreg = inreg;
         }
@@ -407,6 +406,13 @@ fn symbol(s: &str) -> &str {
     let s = s.split('(').next().unwrap().trim_matches('"');
     let s = s.strip_prefix("\\01").map_or(s, |s| s.trim_start_matches(['_', '@']));
     s.split('@').next().unwrap()
+}
+
+/// Zero-extending one bit or eight bits comes to the same thing for a value of 0 or 1.
+fn widen_bool(s: &mut Slot, ext: Option<char>) {
+    if s.ty == "i1" && ext == Some('z') {
+        s.ty = "i8".into();
+    }
 }
 
 fn is_arm(t: &Target) -> bool {
@@ -672,7 +678,12 @@ fn constants(ir: &str, name: &str) -> Vec<u32> {
         let mut it = s.0.bytes();
         while let Some(b) = it.next() {
             if b == b'\\' {
-                let hex: String = it.by_ref().take(2).map(char::from).collect();
+                // Two hexadecimal digits, or another backslash.
+                let Some(first) = it.next().filter(|b| *b != b'\\') else {
+                    bytes.push(b);
+                    continue;
+                };
+                let hex: String = [first].into_iter().chain(it.next()).map(char::from).collect();
                 bytes.push(u8::from_str_radix(&hex, 16).unwrap_or(0));
             } else {
                 bytes.push(b);

@@ -400,8 +400,8 @@ impl Extra {
                 main!("    let own: Ptr_{k}<dyn Tr_{k}> = Ptr_{k}(core::ptr::NonNull::from(&mut s), core::marker::PhantomData);");
                 main!("    let o: &mut dyn Tr_{k} = core::hint::black_box(&mut *own.0.as_ptr());");
                 for (name, r, call) in &recv {
-                    let field = if *name == "by_raw" { "(*self).0" } else { "self.0" };
-                    let (cs, body, cr) = (check_self(e, field), p.body(e), p.check_ret(e, "r"));
+                    // Not `self.0`, which is the first field of the pointer if that has one.
+                    let (cs, body, cr) = (check_self(e, "(*self).0"), p.body(e), p.check_ret(e, "r"));
                     writeln!(decls, "    unsafe fn {name}({r}, {params}) -> {ret};").unwrap();
                     writeln!(impls, "    #[inline(never)]\n    unsafe fn {name}({r}, {params}) -> {ret} {{\n{cs}{body}}}").unwrap();
                     main!("    let r = {call}.{name}({args});\n{cr}");

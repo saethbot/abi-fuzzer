@@ -597,6 +597,10 @@ impl<'a> Fuzzer<'a> {
         KNOWN.iter().map(|k| (k, m.get(k.id).cloned().unwrap_or_default())).collect()
     }
 
+    pub fn is_legal(&self, case: &Case) -> bool {
+        self.targets.iter().any(|(t, info)| t.name == case.target && case.legal(t, info))
+    }
+
     pub fn rejects(&self) -> Vec<(usize, String, String)> {
         let r = self.rejects.lock().unwrap();
         let mut v: Vec<_> = r.iter().map(|(k, (n, c))| (*n, k.clone(), c.clone())).collect();

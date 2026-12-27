@@ -157,6 +157,8 @@ pub fn rust_abi_types(p: &Palette) -> Vec<Vec<Ty>> {
         // As large as a pointer or less, which means: passed as an integer. With and without padding.
         st(&[&s(Sc::I8), &s(Sc::I16)]),
         st(&[&s(Sc::I16), &s(Sc::I16)]),
+        // More than two fields, with padding between them.
+        st(&[&s(Sc::I8), &s(Sc::I16), &s(Sc::I8)]),
         // A field that need not be initialised.
         st(&[&s(Sc::I8), &s(Sc::I8), &un(&[&s(Sc::I8)])]),
         st(&[&s(Sc::F32)]),

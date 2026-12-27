@@ -881,11 +881,26 @@ pub const KNOWN: &[Known] = &[
             "vectorcall-long-double",
             Llvm,
             "LLVM crashes on `f80` arguments of vectorcall functions, and on the way in which clang \
-             passes structs and complex numbers made of `f128`",
+             passes structs and complex numbers made of `f128`, or larger ones with an `__int128`",
             |t, f| {
                 t.is_x86()
                     && f.conv == Conv::Vectorcall
-                    && all(f).any(|t| has(t, &[Sc::F80, Sc::F128]))
+                    && all(f).any(|t| {
+                        has(t, &[Sc::F80, Sc::F128])
+                            || t.is_agg() && t.layout(8).0 > 16 && has(t, &[Sc::I128, Sc::U128])
+                    })
+            },
+        ),
+    ),
+    symptom(
+        Symptom::Crash,
+        known(
+            "x86-thiscall-struct-crash",
+            Llvm,
+            "with optimisation, LLVM crashes in `TargetLowering::LowerCallTo` on thiscall calls that \
+             pass a struct on the stack, no matter which compiler they come from",
+            |t, f| {
+                x86_32(t) && f.conv == Conv::Thiscall && f.params.iter().any(|p| p.is_agg())
             },
         ),
     ),

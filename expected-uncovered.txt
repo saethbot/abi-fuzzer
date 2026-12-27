@@ -1,0 +1,114 @@
+# ABI code that `abi-fuzz fuzz` is not expected to reach, and why.
+#
+# A reason, followed by indented lines that it applies to: `file | source line`, or
+# `file | line before >> source line` where the source line alone is ambiguous. The first line of a
+# function stands for all of it. Regions that can only panic are ignored by the report and need no
+# entry here.
+
+A sized type without any data has size 0, and those are ignored before anyone asks for its unit.
+  rustc_abi/src/callconv.rs | HomogeneousAggregate::NoData => None,
+
+All callers deal with unsized types first.
+  rustc_abi/src/callconv.rs | BackendRepr::Memory { sized: false } => Err(Heterogeneous),
+
+Only evaluated with LLVM versions before 23.
+  rustc_codegen_llvm/src/abi.rs | if deref != 0 && (llvm_version >= (23, 0, 0) || regular.contains(ArgAttribute::NoFree)) {
+
+`store` is never called for ignored values: `make_return_place` and `store_fn_arg` handle them.
+  rustc_codegen_llvm/src/abi.rs | match &self.mode { >> PassMode::Ignore => {}
+
+`make_indirect_addrspace` has no callers.
+  rustc_codegen_llvm/src/abi.rs | let ty = if let Some(address_space) = address_space { >> cx.type_ptr_ext(*address_space)
+  callconv/mod.rs | pub fn make_indirect_addrspace(&mut self, addrspace: AddressSpace) {
+
+`PassMode::Pair` is only ever made from a `ScalarPair`.
+  rustc_codegen_llvm/src/abi.rs | apply_range_attr(llvm::AttributePlace::Argument(ii), scalar_b); >> }
+
+`byref` is only used for arguments of AMDGPU kernels, and kernels cannot be called.
+  rustc_codegen_llvm/src/abi.rs | } => { >> let i = apply(bx.cx, attrs);
+  rustc_codegen_llvm/src/abi.rs | llvm::CreateByRefAttr(bx.cx.llcx, bx.cx.type_byte_array(arg.layout.size));
+  rustc_codegen_llvm/src/abi.rs | llvm::CreateByRefAttr(bx.cx.llcx, bx.cx.type_byte_array(arg.layout.size)); >> attributes::apply_to_callsite(
+  rustc_codegen_llvm/src/abi.rs | attributes::apply_to_callsite( >> callsite,
+
+This is for `extern "C"` functions whose name starts with `llvm.`, which `abi_check.rs` in
+`rustc_monomorphize` rejects.
+  rustc_codegen_llvm/src/abi.rs | let arg_ty = self.args[element_type_index as usize].layout.ty;
+  rustc_codegen_llvm/src/abi.rs | let pointee_ty = arg_ty.builtin_deref(true).expect("Must be pointer argument");
+  rustc_codegen_llvm/src/abi.rs | llvm::LLVMRustCreateElementTypeAttr(bx.llcx, bx.layout_of(pointee_ty).llvm_type(bx))
+  rustc_codegen_llvm/src/abi.rs | }; >> attributes::apply_to_callsite(
+  rustc_codegen_llvm/src/abi.rs | attributes::apply_to_callsite( >> callsite,
+
+`is_indirect` is a constant `false` in this function.
+  mir/va_arg.rs | dl.pointer_size()
+  mir/va_arg.rs | if is_indirect { bx.load(bx.type_ptr(), val_addr, ptr_align_abi) } else { val_addr };
+
+`gpr_type` is `indirect || ...`, and `f128` is `indirect`.
+  mir/va_arg.rs | Primitive::Float(Float::F128) => false,
+
+No type with this representation or size implements `VaArgSafe` on these targets. `Complex` does,
+but only on x86, where it returns earlier.
+  mir/va_arg.rs | _ => false,
+  mir/va_arg.rs | registers_for_primitive(scalar1.primitive());
+  mir/va_arg.rs | registers_for_primitive(scalar2.primitive());
+  mir/va_arg.rs | use_regs = if num_gp_registers > 0 { bx.and(use_regs, fits_in_fp) } else { fits_in_fp };
+  mir/va_arg.rs | layout, >> if layout.size.bytes() > 2 * 8 { PassMode::Indirect } else { PassMode::Direct },
+  mir/va_arg.rs | if layout.is_aggregate() { PassMode::Indirect } else { PassMode::Direct },
+  mir/va_arg.rs | }, >> _ => PassMode::Direct,
+
+Only for custom targets, and it panics right after.
+  mir/va_arg.rs | Arch::Other(ref arch) => { >> std::assert_matches!(stability, CVariadicStatus::Unstable { .. });
+
+Whether an argument is `inreg` follows from its own layout and the arguments before it, and all of
+these have been compared already.
+  callconv/mod.rs | { >> return false;
+
+Extension follows from the primitive type and the arguments before it, and all of these have been
+compared already. (A union of a `bool` counts as a `u8`, see `Scalar::to_union`.)
+  callconv/mod.rs | if self.arg_ext != other.arg_ext { >> return false;
+
+Only called for ignored arguments, which cannot be unsized.
+  callconv/mod.rs | PassMode::Indirect { attrs: _, address_space: _, mode: IndirectMode::Pointer } >> | PassMode::IndirectUnsized { attrs: _, meta_attrs: _ } => {
+
+Only used by the GCC backend.
+  callconv/mod.rs | pub fn is_sized_indirect(&self) -> bool {
+  callconv/mod.rs | pub fn is_unsized_indirect(&self) -> bool {
+
+Zero-sized arguments and return values are skipped by `compute_abi` unless `passes_zsts` returns
+true, which it does not for these targets.
+  callconv/bpf.rs | 0 => return,
+  callconv/nvptx64.rs | classify_ret(ret); >> }
+  callconv/nvptx64.rs | if arg.is_ignore() { >> return;
+  callconv/xtensa.rs | if arg.is_ignore() { >> return;
+  callconv/xtensa.rs | if arg.layout.is_zst() { >> return;
+
+The only types that get past the check are `()` and `!`, but they are zero-sized (see above).
+  callconv/nvptx64.rs | panic!("Kernels should not return anything other than () or !"); >> }
+  callconv/nvptx64.rs | } >> }
+
+No built-in target uses the `ilp32f` or `lp64f` ABI.
+  callconv/loongarch.rs | LlvmAbi::Ilp32f | LlvmAbi::Lp64f => 32,
+
+Scalable vectors only exist on AArch64 and RISC-V.
+  callconv/sparc64.rs | BackendRepr::SimdScalableVector { .. } => {}
+
+The function returns at the top if there are no registers left.
+  callconv/x86.rs | attrs.set(ArgAttribute::InReg); >> }
+
+Zero-sized arguments have `PassMode::Ignore`, for which the function returns earlier.
+  callconv/x86.rs | if size_in_regs == 0 { >> return;
+
+`X87Up` only ever follows `X87`, and `classify` has moved everything with misaligned fields to
+memory.
+  callconv/x86_64.rs | if let [Some(Class::X87Up), ..] = cls { >> return Err(Memory);
+
+Only used for MSVC-like targets, and `base::msvc` sets `abi_return_struct_as_int`.
+  callconv/x86_win32.rs | } else if t.abi_return_struct_as_int || self.opts.reg_struct_return {
+  callconv/x86_win32.rs | ret.make_indirect();
+
+There is no built-in SPIR-V target.
+  spec/abi_map.rs | Arch::SpirV => ArchKind::Spirv,
+
+Code generation never asks for the ABI of an intrinsic, and the interpreter uses that of the
+fallback body instead (see `eval_callee_and_args`).
+  rustc_ty_utils/src/abi.rs | InstanceKind::Intrinsic(item) => Some(item),
+  rustc_ty_utils/src/abi.rs | InstanceKind::LlvmIntrinsic(_) => None,

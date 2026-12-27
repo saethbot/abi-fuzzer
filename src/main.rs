@@ -131,7 +131,8 @@ fn main_() -> Result<bool, String> {
             let findings = tools.root.join("findings");
             let f = fuzz::Fuzzer::new(&tools, &a.targets)?;
             let mut seeds = f.starters(&mut rng::Rng::new(a.seed));
-            seeds.extend(fuzz::load_corpus(&corpus)?);
+            // Targets, types and constructs may have changed since it was saved.
+            seeds.extend(fuzz::load_corpus(&corpus)?.into_iter().filter(|c| f.is_legal(c)));
             f.go(&seeds, a.seconds, a.jobs, a.seed, 300);
             f.save(&corpus, &findings)?;
             println!("\n{:24} {:>7} {:>7} {:>9} {:>8} {:>7}", "target", "execs", "pass", "checks", "rejected", "failing");
@@ -164,8 +165,14 @@ fn main_() -> Result<bool, String> {
             for x in &fs {
                 println!("  {:4}x [{}] {}", x.count, fuzz::verdict(x.controls), x.key());
             }
+            // Programs that do not compile test nothing, so they must not go unnoticed.
+            let broken: usize =
+                f.rejects().iter().filter(|r| !r.1.ends_with("too large")).map(|r| r.0).sum();
+            if broken > 0 {
+                println!("\n{broken} programs do not compile; see rejected.jsonl");
+            }
             let covered = report(&tools)?;
-            Ok(covered && fs.is_empty())
+            Ok(covered && fs.is_empty() && broken == 0)
         }
         "report" => report(&tools),
         "known" => fuzz::check_witnesses(&tools, a.jobs),
