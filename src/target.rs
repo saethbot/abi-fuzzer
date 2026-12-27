@@ -573,6 +573,12 @@ impl Target {
             && !["apple", "aix"].iter().any(|s| self.rust.contains(s))
     }
 
+    /// The optimization level to use instead of `level`. Without optimizations, LLVM's M68k backend
+    /// miscompiles things that have nothing to do with ABIs; see NOTES.md.
+    pub fn opt(&self, level: u8) -> u8 {
+        if self.file == "m68k" { level.max(1) } else { level }
+    }
+
     pub fn executes(&self) -> bool {
         self.run != IrOnly
     }

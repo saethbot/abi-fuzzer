@@ -199,7 +199,17 @@ fn fields(t: &Ty) -> Box<dyn Iterator<Item = &Ty> + '_> {
 }
 
 fn odd_size(t: &Ty) -> bool {
-    !matches!(t.layout(4).0, 0 | 1 | 2 | 4 | 8) || fields(t).any(odd_size)
+    let odd = |t: &Ty| !matches!(t.layout(4).0, 0 | 1 | 2 | 4 | 8);
+    // In C, every variant of an enum is a struct that starts with the tag.
+    let variant = |r, v: &Vec<Ty>| {
+        let f = std::iter::once(Ty::CEnum(r, 1)).chain(v.iter().cloned()).collect();
+        Ty::Struct(Agg { f, ..Agg::default() })
+    };
+    let odd_variant = match t.peel() {
+        Ty::Data(r, vs) => vs.iter().any(|v| odd(&variant(*r, v))),
+        _ => false,
+    };
+    odd(t) || odd_variant || fields(t).any(odd_size)
 }
 
 fn complex(t: &Ty, pred: fn(Sc) -> bool) -> bool {
@@ -389,11 +399,14 @@ pub const KNOWN: &[Known] = &[
         "GNU C allows empty structs. As return values, most C ABIs return them like any other \
          struct, through a hidden pointer, but rustc ignores them. (On 32-bit SPARC, the callee then \
          skips an instruction in the caller.) As arguments, rustc handles them on most targets that \
-         need it, but not on m68k, bare-metal s390x, or (if over-aligned) sparc64",
+         need it, but not on m68k, bare-metal s390x, 32-bit PowerPC other than Linux, or (if \
+         over-aligned) sparc64",
         |t, f| {
             f.ret.as_ref().is_some_and(empty)
-                || matches!(t.name, "m68k-linux" | "s390x-softfloat" | "sparc64-linux")
-                    && f.params.iter().chain(f.va.iter().flatten()).any(empty)
+                || matches!(
+                    t.name,
+                    "m68k-linux" | "s390x-softfloat" | "sparc64-linux" | "powerpc-netbsd"
+                ) && args(f).any(empty)
         },
     ),
     known(
@@ -421,9 +434,12 @@ pub const KNOWN: &[Known] = &[
     known(
         "mips-empty-struct-alignment",
         Llvm,
-        "an over-aligned empty struct on O32: clang counts the padding for its alignment, but does \
-         not emit it, so what follows is not aligned as it should be",
-        |t, f| t.file == "mips" && f.params.iter().any(|p| empty(p) && p.layout(4).1 >= 8),
+        "an over-aligned empty struct: clang counts the padding for its alignment, but does not emit \
+         it, so on O32, what follows is not aligned as it should be. On N64, rustc emits it",
+        |t, f| {
+            let align = if t.file == "mips" { 8 } else { 16 };
+            t.file.starts_with("mips") && args(f).any(|p| empty(p) && p.layout(t.ptr).1 >= align)
+        },
     ),
     known(
         "x86-32-return-odd-fields",
@@ -433,7 +449,7 @@ pub const KNOWN: &[Known] = &[
          memory. rustc only looks at the size of the whole",
         |t, f| {
             x86_32(t)
-                && f.ret.as_ref().is_some_and(|r| r.layout(4).0 <= 8 && fields(r).any(odd_size))
+                && f.ret.as_ref().is_some_and(|r| r.layout(4).0 <= 8 && odd_size(r))
         },
     ),
     known(
@@ -534,11 +550,16 @@ pub const KNOWN: &[Known] = &[
         |t, f| t.name == "arm64ec-windows" && f.va.is_some(),
     ),
     known(
-        "s390x-vector-union",
+        "s390x-vector-in-union-or-array",
         Rustc,
-        "a union with a single vector field: rustc passes it in a vector register, but the rule \
-         about looking through single-element aggregates is for structs only",
-        |t, f| t.file == "s390x" && all(f).any(|t| t.any(&|t| matches!(t, Ty::Union(_)) && has_vector(t))),
+        "a union with a single vector field, or an array of one vector, in a struct: rustc passes it in \
+         a vector register, but the rule about looking through single-element aggregates is for \
+         structs only. `is_single_vector_element` accepts anything with one field, whereas \
+         `is_single_fp_element` gets it right",
+        |t, f| {
+            let hit = |t: &Ty| matches!(t, Ty::Union(_) | Ty::Array(_, 1)) && has_vector(t);
+            t.file == "s390x" && all(f).any(|t| t.any(&hit))
+        },
     ),
     known(
         "xtensa-stack-extension",
@@ -574,7 +595,7 @@ pub const KNOWN: &[Known] = &[
         "homogeneous vector aggregates are not implemented for vectorcall",
         |t, f| {
             f.conv == Conv::Vectorcall
-                && t.rust.contains("windows")
+                && (t.rust.contains("windows") || x86_32(t))
                 && all(f).any(|p| {
                     (p.is_agg() || matches!(p.peel(), Ty::Complex(_)))
                         && (has_vector(p) || p.any(&|t| {
@@ -869,6 +890,31 @@ pub const KNOWN: &[Known] = &[
          only does so for the hard-float ABI: `classifyArgumentType` compares with \
          `AArch64ABIKind::AAPCS`, and not with `AAPCSSoft`",
         |t, f| t.name == "aarch64-softfloat" && args(f).any(|p| over_aligned(p, 16)),
+    ),
+    known(
+        "x86_64-union-f128-doubles",
+        Llvm,
+        "a union of an `f128` and two doubles belongs in two SSE registers, which is where rustc and \
+         GCC pass it. For the first half, clang's `GetSSETypeAtOffset` returns all of the `fp128`, \
+         which `GetX86_64ByValArgumentPair` then replaces with an `i64`, so it ends up in an integer \
+         register",
+        |t, f| {
+            let hit = |t: &Ty| {
+                matches!(t, Ty::Union(_) | Ty::Data(..)) && has(t, &[Sc::F128]) && t.layout(8).0 == 16
+                    && fields(t).any(|f| !has(f, &[Sc::F128]) && f.layout(8).0 > 8)
+            };
+            t.file.starts_with("x86") && t.ptr == 8 && all(f).any(|t| t.any(&hit))
+        },
+    ),
+    known(
+        "aarch64-darwin-variadic-vector-struct",
+        Llvm,
+        "a struct of vectors as a variadic argument on Darwin: `va_arg` in clang expects it to be \
+         aligned to 16 bytes, but LLVM only aligns such a block to 8 (`CC_AArch64_Custom_Stack_Block`). \
+         C to C is broken, too",
+        |t, f| {
+            t.name == "aarch64-darwin" && f.va.iter().flatten().any(|t| t.is_agg() && has_vector(t))
+        },
     ),
     known(
         "x86_64-avx-union",
@@ -1183,10 +1229,19 @@ pub fn explain(t: &Target, case: &Case, kind: &Kind) -> Option<&'static Known> {
             })
         })
     };
+    // A wrong return value cannot be due to the arguments. Without this, an entry about arguments
+    // would hide any problem with return values that occurs together with them.
+    let mut case = case.clone();
+    for f in kind.fails().iter().filter(|f| f.path == "ret" || f.path.starts_with("ret.")) {
+        if let Some(func) = case.funcs.get_mut(f.func) {
+            func.params.clear();
+            func.va = None;
+        }
+    }
     KNOWN
         .iter()
         .filter(|k| k.symptom.matches(kind) && guilty(k))
-        .find(|k| affects(k, t, case, &blame))
+        .find(|k| affects(k, t, &case, &blame))
 }
 
 /// Would this function keep the program from being built?

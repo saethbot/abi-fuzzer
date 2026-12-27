@@ -51,8 +51,11 @@ does not notice bugs in the LLVM backends, and target-specific equivalences have
 disagreements between the compilers from bugs in clang or LLVM.
 
 **Audit.** A wrong register can contain the right value by accident, so a program that passes does not
-prove that the compilers agree. `abi-fuzz audit` compares the signatures of the systematic part on the
-executed targets as well, and lists the differences that no known disagreement explains.
+prove that the compilers agree. `abi-fuzz audit --seconds N` compares the signatures on the executed targets
+as well, first of the systematic part and then of random programs, and lists the differences that no known
+disagreement explains. Each comes with a program for `abi-fuzz run`. A difference is either a disagreement,
+or something that LLVM's backend treats alike; the latter belongs into `normalize` in `irsig.rs`, with the
+reason.
 
 **Known disagreements** are listed in `src/known.rs`, with an explanation and whose side the problem
 is on. They are recognised, counted, and mostly avoided by the random generator, so that they do not

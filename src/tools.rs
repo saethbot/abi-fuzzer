@@ -120,13 +120,22 @@ pub fn run(cmd: &mut Command, dir: &Path, tag: &str, timeout: Duration) -> Outpu
         signal: status.signal(),
         timed_out,
         stdout: std::fs::read(&op).unwrap_or_default(),
-        // If there is too much of it, do not leave half a line at the end.
-        stderr: String::from_utf8_lossy(match stderr.get(..200_000) {
-            Some(s) => &s[..s.iter().rposition(|b| *b == b'\n').unwrap_or(s.len())],
-            None => &stderr,
-        })
-        .into_owned(),
+        stderr: shorten(&stderr),
     }
+}
+
+/// If there is too much output, keep the beginning and the end, where compilers say why they gave up.
+/// The parts consist of whole lines.
+fn shorten(s: &[u8]) -> String {
+    const HEAD: usize = 200_000;
+    const TAIL: usize = 20_000;
+    if s.len() <= HEAD + TAIL {
+        return String::from_utf8_lossy(s).into_owned();
+    }
+    let (head, tail) = (&s[..HEAD], &s[s.len() - TAIL..]);
+    let head = &head[..head.iter().rposition(|b| *b == b'\n').map_or(HEAD, |i| i + 1)];
+    let tail = &tail[tail.iter().position(|b| *b == b'\n').map_or(0, |i| i + 1)..];
+    String::from_utf8_lossy(&[head, tail].concat()).into_owned()
 }
 
 /// Crashing is a normal thing for test programs to do. Without this, every crash leaves a file of

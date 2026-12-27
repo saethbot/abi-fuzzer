@@ -39,9 +39,12 @@ including ones where they are not supported and therefore fail.
   `only(...)` restricts an entry to arguments of certain types; four entries use it. When that was
   added, two disagreements on mips64 came to light. `x86-fastcall-*`, `gpu-and-micro-aggregates`,
   `x86-regparm` and `powerpc-sparc-complex` are broad and would be next. Conversely, many entries
-  match signatures that work (see the "passed" column).
+  match signatures that work (see the "passed" column). A wrong return value is no longer blamed on
+  entries about arguments: `x86-fastcall-small-struct` had hidden `vectorcall-hva` on Linux that way.
 - Nothing has been reported upstream yet, and it was not checked whether issues exist already.
 - Once, clang ran for over 20 seconds on an arm64-apple-macosx program. Not reproduced.
+- `irsig.rs` treats narrow integers as whole registers on big-endian targets other than MIPS, too, so
+  the audit cannot tell on which side of a register a value is.
 
 ## Findings worth reporting
 
@@ -67,13 +70,27 @@ including ones where they are not supported and therefore fail.
 - `riscv-loongarch-float-pointer-pair`: `struct { float; void * }`.
 - `x86-fastcall-i64`, `x86-fastcall-small-struct`: registers are counted differently.
 - `softfloat-varargs`, `x86_64-softfloat-float-pair`: bare-metal soft-float targets.
-- `empty-struct`, `empty-struct-over-aligned`, `x86_64-windows-empty-return` (an ICE).
-- `aarch64_be-vector-return`, `s390x-transparent-vector`, `s390x-vector-union`, `wasm-vector-struct`.
+- `empty-struct` (including arguments on powerpc-netbsd), `empty-struct-over-aligned`,
+  `x86_64-windows-empty-return` (an ICE).
+- `aarch64_be-vector-return`, `s390x-transparent-vector`, `s390x-vector-in-union-or-array`, `wasm-vector-struct`.
 - `powerpc-small-struct-return`: the BSDs and other 32-bit PowerPC ELF targets except Linux. Seen in
   the IR and in clang's source (`PPC32TargetCodeGenInfo::isStructReturnInRegABI`), not executed.
 - ICEs: `nvptx-overaligned`, `xtensa-unsized`, `llvm-intrinsic-elementtype` (SIGSEGV).
 
-What the entries say about GCC and MSVC is from memory unless they cite something; neither was run.
+For clang and LLVM:
+
+- **`x86_64-union-f128-doubles`:** `union { __float128 q; double d[2]; }`, with the two doubles in a
+  struct or as a `_Complex double`, belongs in `xmm0` and `xmm1`. GCC 16.2.1 and rustc do that, clang
+  puts the first half in `rdi`. An assertion in `GetX86_64ByValArgumentPair` would catch it, but
+  release builds have none.
+- `x86_64-avx-union`, `aarch64-darwin-variadic-vector-struct`, `mips-empty-struct-alignment`, and
+  the others marked `Llvm`.
+- Two miscompilations on M68k at `-O0`, not related to ABIs. To zero-extend a `u16` in `%a1`, it emits
+  `and.l #65535, %d1`, which is a different register. And between a comparison and the branch that uses
+  its flags, there can be a register copy, which on this architecture sets the flags. The fuzzer
+  therefore uses at least `-O1` there (`Target::opt`).
+
+Unless it says otherwise, what the entries say about GCC and MSVC is from memory, and neither was run.
 Entries marked `Deliberate` or `Unspecified` are not rustc bugs, and `Llvm` ones are not rustc's.
 
 ## Lessons
@@ -87,7 +104,10 @@ Entries marked `Deliberate` or `Unspecified` are not rustc bugs, and `Llvm` ones
 - A program can pass by accident: with AVX, clang looked for a union in `ymm0` that rustc had put on
   the stack, and found it there because the caller had just copied it through that register. Whether
   this happened depended on the element type. `abi-fuzz audit` looks for such cases by comparing
-  signatures on targets that are executed.
+  signatures on targets that are executed. To check that it works, disable the entry for this union:
+  the audit has to report it.
+- A tool that prints its findings at the end looks clean if it was interrupted. `audit` says how many
+  programs it compared; look for that line.
 - An entry in `known.rs` that lumps different causes together hides bugs. `arm-explicit-alignment`
   covered both a clang quirk on aarch64-softfloat and `transparent-union-alignment` on 32-bit Arm.
 - The GitHub repository uses SHA-256, so a local one needs `git init --object-format=sha256`.

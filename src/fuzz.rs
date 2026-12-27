@@ -1,6 +1,6 @@
 //! The fuzzing loop: pick a parent, mutate it, run it, keep it if it reached something new.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Write as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -201,54 +201,105 @@ pub fn check_witnesses(tools: &Tools, jobs: usize) -> Result<bool, String> {
     Ok(bad.is_empty())
 }
 
-/// Compare the LLVM signatures of the systematic part on targets that are executed as well.
+/// Compare the LLVM signatures on targets where programs are executed: first those of the systematic
+/// part, then those of random programs for `seconds`.
 ///
 /// A program can pass by accident, because a register that the callee wrongly looks at happens to
 /// contain a copy of the argument. This lists signatures that differ although no entry in [`KNOWN`]
-/// says so. Not all of them are problems: backends treat many different signatures alike.
-pub fn audit(tools: &Tools, only: &[String], jobs: usize) -> Result<(), String> {
+/// says so. That is either such an accident, or something that LLVM's backend treats alike and that
+/// [`irsig`] does not know about yet.
+pub fn audit(
+    tools: &Tools,
+    only: &[String],
+    seconds: u64,
+    seed: u64,
+    jobs: usize,
+) -> Result<bool, String> {
+    let start = Instant::now();
+    let mut targets = vec![];
     let mut work = vec![];
     for t in TARGETS.iter().filter(|t| t.executes()) {
         if only.is_empty() || only.iter().any(|o| o == t.name) {
-            let info = std::sync::Arc::new(Info::load(tools, t)?);
-            for c in sweep::programs(t, &info) {
-                work.push((t, info.clone(), c));
+            let info = Info::load(tools, t)?;
+            let mut seen = HashSet::new();
+            for mut c in sweep::programs(t, &info) {
+                // The signatures do not depend on the optimization level.
+                (c.rust_opt, c.c_opt) = (0, 0);
+                if seen.insert(serde_json::to_string(&c).unwrap()) {
+                    work.push((targets.len(), c));
+                }
             }
+            targets.push((t, info));
         }
     }
+    if targets.is_empty() {
+        return Err("programs are not executed on any of these targets".into());
+    }
     let next = AtomicUsize::new(0);
-    let found = Mutex::new(BTreeMap::<String, (usize, String)>::new());
+    let (compared, failed) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    // By what differs: how often, the types, and a program with just that function.
+    let found = Mutex::new(BTreeMap::<String, (usize, String, String)>::new());
     std::thread::scope(|s| {
-        for id in 0..jobs.min(work.len()) {
-            let (next, found, work) = (&next, &found, &work);
+        for id in 0..jobs {
+            let (next, compared, failed) = (&next, &compared, &failed);
+            let (found, targets, work) = (&found, &targets, &work);
+            let mut r = Rng::new(seed ^ (id as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
             s.spawn(move || {
                 let dir = tools.root.join("work").join(format!("a{id}"));
                 std::fs::create_dir_all(&dir).expect("create work directory");
-                while let Some((t, info, c)) = work.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let fails = match run::compare_ir(tools, info, c, &dir) {
-                        Ok(_) => continue,
+                loop {
+                    let (ti, mut c) = if let Some((ti, c)) = work.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        (*ti, c.clone())
+                    } else if start.elapsed().as_secs() < seconds {
+                        let ti = r.below(targets.len());
+                        let (t, info) = &targets[ti];
+                        let mut c = Fuzzer::steer(Case::random(t, info, &mut r), t, info, &mut r);
+                        c.extras.clear();
+                        (ti, c)
+                    } else {
+                        break;
+                    };
+                    // Only direct calls can be matched with the function they call.
+                    c.funcs.iter_mut().for_each(|f| f.via_ptr = false);
+                    let (t, info) = &targets[ti];
+                    let fails = match run::compare_ir(tools, info, &c, &dir) {
+                        Ok(_) => vec![],
                         Err(Kind::Signature(fails)) => fails,
-                        Err(k) => {
-                            found.lock().unwrap().insert(format!("{}: {}", t.name, k.class()), (1, String::new()));
+                        // Programs that do not compile are a matter for `fuzz`.
+                        Err(_) => {
+                            failed.fetch_add(1, Ordering::Relaxed);
                             continue;
                         }
                     };
+                    compared.fetch_add(1, Ordering::Relaxed);
                     for f in fails {
-                        if c.funcs.get(f.func).is_some_and(|f| known::func(t, f)) {
+                        if known::explain(t, &c, &Kind::Signature(vec![f.clone()])).is_some() {
                             continue;
                         }
+                        let mut one = c.clone();
+                        one.extras.clear();
+                        one.funcs = c.funcs.get(f.func).cloned().into_iter().collect();
+                        let one = serde_json::to_string(&one).unwrap();
                         let mut m = found.lock().unwrap();
                         let key = format!("{} {}: {}", t.name, f.dir, f.path);
-                        m.entry(key).or_insert((0, f.shape)).0 += 1;
+                        m.entry(key).or_insert((0, f.shape, one)).0 += 1;
                     }
                 }
             });
         }
     });
-    for (k, (n, shape)) in found.into_inner().unwrap() {
-        println!("{n:4}x {k}\n        {shape}");
+    let found = found.into_inner().unwrap();
+    for (k, (n, shape, case)) in &found {
+        println!("{n:4}x {k}\n        {shape}\n        {case}");
     }
-    Ok(())
+    println!(
+        "compared {} programs on {} targets, {} did not compile, {} unexplained differences",
+        compared.into_inner(),
+        targets.len(),
+        failed.into_inner(),
+        found.len()
+    );
+    Ok(found.is_empty())
 }
 
 pub fn load_corpus(path: &Path) -> Result<Vec<Case>, String> {

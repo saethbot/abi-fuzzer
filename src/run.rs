@@ -130,7 +130,7 @@ fn rustc_cmd(tools: &Tools, t: &Target, opt: u8, case: &Case, dir: &Path) -> Com
         .args(["--edition=2024", "--crate-name=t", "--crate-type=lib", "--cap-lints=allow"])
         .args(["-Cpanic=abort", "-Ccodegen-units=1", "-Cdebuginfo=0"])
         .args(["-Cdebug-assertions=off", "-Coverflow-checks=off"])
-        .arg(format!("-Copt-level={opt}"))
+        .arg(format!("-Copt-level={}", t.opt(opt)))
         .arg("--sysroot")
         .arg(tools.target_dir(t.name).join("sysroot"))
         .args(["--target", t.rust])
@@ -210,7 +210,7 @@ fn compile_objects(tools: &Tools, t: &Target, case: &Case, dir: &Path) -> Option
     }
     let mut c = Command::new(&tools.clang);
     clang_args(&mut c, tools, t);
-    c.current_dir(dir).arg(format!("-O{}", case.c_opt)).args(["-c", "t.c", "-o", "c.o"]);
+    c.current_dir(dir).arg(format!("-O{}", t.opt(case.c_opt))).args(["-c", "t.c", "-o", "c.o"]);
     let o = exec(&mut c, dir, "clang", COMPILE_TIMEOUT);
     if !o.ok() { Some(clang_failure(&o)) } else { None }
 }

@@ -53,7 +53,7 @@ fn distinct(leaf: &Ty) -> bool {
 
 fn shapes(l: &Ty) -> Vec<Ty> {
     let (i8, i32, f32) = (&Ty::S(Sc::I8), &Ty::S(Sc::I32), &Ty::S(Sc::F32));
-    let i64 = &Ty::S(Sc::I64);
+    let (i64, f64) = (&Ty::S(Sc::I64), &Ty::S(Sc::F64));
     let none = &Ty::Array(Box::new(l.clone()), 0);
     vec![
         st(&[l]),
@@ -72,6 +72,10 @@ fn shapes(l: &Ty) -> Vec<Ty> {
         un(&[l, f32]),
         un(&[f32, l]),
         un(&[l, i64]),
+        // The same registers, or not, depending on which field one looks at.
+        un(&[l, &st(&[f64, f64])]),
+        un(&[l, &st(&[l, l])]),
+        st(&[&Ty::Array(Box::new(l.clone()), 1)]),
         // More fields than any target has registers for.
         st(&[l; 9]),
         st(&[i64, i64, i64, i64, i64, i64, i64, i64, l]),
@@ -91,6 +95,7 @@ fn shapes(l: &Ty) -> Vec<Ty> {
         st(&[&st(&[]), l]),
         Ty::Data(ERepr::C, vec![vec![l.clone()], vec![i8.clone()]]),
         Ty::Data(ERepr::U8, vec![vec![l.clone(), l.clone()]]),
+        Ty::Data(ERepr::I16, vec![vec![i32.clone()], vec![l.clone()]]),
     ]
 }
 
@@ -135,6 +140,10 @@ fn funcs(t: &Target, p: &Palette) -> Vec<Func> {
         if !distinct(&l) {
             continue;
         }
+        // Misaligned structs among the variadic arguments.
+        let mut va = func(Conv::C, vec![i32.clone()], None);
+        va.va = Some(vec![i32.clone(), st(&[&l]), i32.clone(), st(&[&l, &l])]);
+        out.push(va);
         for s in shapes(&l) {
             out.push(plain(Conv::C, &s));
         }

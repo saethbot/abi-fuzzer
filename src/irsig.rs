@@ -11,7 +11,8 @@
 //!   with definitions rather than declarations with definitions.
 //! * A few target-specific equivalences are listed, with reasons, in `normalize`.
 //!
-//! It is still a weaker oracle than running the code, and it is only used where that is impossible.
+//! It is still a weaker oracle than running the code, so `fuzz` only uses it where that is impossible.
+//! `audit` uses it on all other targets, because there, a program can pass by accident.
 
 use std::collections::HashMap;
 
@@ -37,6 +38,7 @@ struct Module<'a> {
     /// Direct calls, by callee.
     calls: HashMap<&'a str, &'a str>,
     ptr: u32,
+    ptr_align: u32,
     /// Alignment in bytes by `i64` / `f64` / `i128`, where the data layout overrides the default.
     aligns: HashMap<(char, u32), u32>,
 }
@@ -52,7 +54,7 @@ const FLOATS: &[(&str, u32)] = &[
     ("float", 4),
     ("double", 8),
     ("fp128", 16),
-    ("x86_fp80", 16),
+    ("x86_fp80", 10),
     ("ppc_fp128", 16),
 ];
 
@@ -171,6 +173,7 @@ impl<'a> Module<'a> {
             funcs: HashMap::new(),
             calls: HashMap::new(),
             ptr,
+            ptr_align: ptr,
             aligns: HashMap::new(),
         };
         for l in ir.lines() {
@@ -194,6 +197,11 @@ impl<'a> Module<'a> {
                     {
                         m.aligns.insert((k, bits), al / 8);
                     }
+                    if let Some(Ok(al)) =
+                        spec.strip_prefix("p:").and_then(|p| p.split(':').nth(1)).map(str::parse::<u32>)
+                    {
+                        m.ptr_align = al / 8;
+                    }
                 }
             }
         }
@@ -210,8 +218,11 @@ impl<'a> Module<'a> {
                 let dflt = if *n == 64 { 4 } else { s.min(16) };
                 (s, self.aligns.get(&('i', *n)).copied().unwrap_or(dflt).max(1))
             }
-            LTy::Float(_, s) => (*s, self.aligns.get(&('f', s * 8)).copied().unwrap_or(*s)),
-            LTy::Ptr => (self.ptr, self.ptr),
+            LTy::Float(_, s) => {
+                let a = self.aligns.get(&('f', s * 8)).copied().unwrap_or(s.next_power_of_two());
+                (up(*s, a), a)
+            }
+            LTy::Ptr => (self.ptr, self.ptr_align),
             LTy::Vec(n, e) => {
                 let s = (n * self.layout(e).0).next_power_of_two();
                 // On Arm, for example, 16-byte vectors are only aligned to 8.
@@ -294,6 +305,22 @@ impl<'a> Module<'a> {
             s.ext = ext;
             s.inreg = inreg;
         }
+        // Darwin's ABI for arm64_32 packs an array of `i32` into 64-bit registers.
+        if let (true, None, LTy::Arr(n, e)) = (t.rust.starts_with("arm64_32"), indirect, &ty)
+            && **e == LTy::Int(32)
+        {
+            out = vec![Slot::new("i64".into()); n.div_ceil(2) as usize];
+        }
+        // With vectorcall, `inreg` on a struct means that its members are assigned to registers in a
+        // second pass, after all other arguments.
+        if t.is_x86()
+            && inreg
+            && matches!(ty, LTy::Struct(..))
+            && out.iter().any(|s| !s.ty.starts_with('i') && s.ty != "ptr")
+        {
+            group(&mut out);
+            out.iter_mut().for_each(|s| s.ty = format!("hva{}", s.ty));
+        }
         // AAPCS allocates homogeneous and integer aggregates as a unit.
         if is_arm(t) && indirect.is_none() && matches!(ty, LTy::Struct(..) | LTy::Arr(..)) {
             group(&mut out);
@@ -348,6 +375,10 @@ impl<'a> Module<'a> {
             }
         }
         let mut sig = Sig { cc, ret: rets, params };
+        // No x86 convention passes arguments of variadic functions in registers.
+        if t.is_x86() && t.ptr == 4 && tail.contains("...") | head.contains("...") {
+            sig.params.iter_mut().for_each(|s| s.inreg = false);
+        }
         normalize(&mut sig, t);
         Some(sig)
     }
@@ -428,8 +459,53 @@ fn group(v: &mut Vec<Slot>) {
 
 /// Target-specific equivalences.
 fn normalize(sig: &mut Sig, t: &Target) {
-    let native = t.ptr * 8;
+    // arm64_32 has 32-bit pointers, but 64-bit registers.
+    let native = if t.rust.starts_with("arm64_32") { 64 } else { t.ptr * 8 };
     let x86_32 = t.is_x86() && t.ptr == 4;
+    if t.rust.starts_with("x86_64") && t.rust.contains("windows") && sig.cc == "win64cc" {
+        sig.cc.clear();
+    }
+    for s in sig.ret.iter_mut().chain(&mut sig.params).filter(|s| s.inreg) {
+        // Big-endian MIPS passes small structs in the upper bits, which `inreg` asks for. rustc has
+        // already moved them there, and passes a whole register.
+        if t.file.starts_with("mips") {
+            s.inreg = false;
+            if s.ty.starts_with('i') {
+                (s.ty, s.ext) = (format!("i{native}"), None);
+            }
+        }
+        // Only FastISel looks at it here, and leaves the function to SelectionDAG.
+        if t.file.starts_with("powerpc") {
+            s.inreg = false;
+        }
+        // `this` goes to ECX and integers to the stack. Vectors use XMM registers anyway.
+        let int = s.ty.starts_with('i') || s.ty == "ptr";
+        if x86_32 && (s.ty.starts_with('v') || sig.cc == "x86_thiscallcc" && int) {
+            s.inreg = false;
+        }
+        // With vectorcall, floats use XMM registers anyway as well.
+        if sig.cc == "x86_vectorcallcc" && !int {
+            s.inreg = false;
+        }
+    }
+    // The way in which the backends return what does not fit into the return registers.
+    if t.file == "wasm" && matches!(&sig.ret[..], [s] if s.ty == "i128" || s.ty == "fp128") {
+        sig.ret.clear();
+        sig.params.insert(0, Slot::new("sret".into()));
+    }
+    // Without floating-point registers, all of these are passed like integers of the same size.
+    if t.name == "aarch64-softfloat" || t.name == "s390x-softfloat" {
+        for s in sig.ret.iter_mut().chain(&mut sig.params) {
+            match s.ty.as_str() {
+                "half" | "bfloat" | "float" | "double" => s.ty = format!("i{native}"),
+                "fp128" => s.ty = "i128".into(),
+                _ => {}
+            }
+        }
+    }
+    if t.name == "x86_64-softfloat" && matches!(&sig.ret[..], [s] if s.ty == "v16") {
+        sig.ret = vec![Slot::new("i64".into()); 2];
+    }
     // The psABI's name for the default convention.
     if sig.cc == "x86_64_sysvcc" && !t.rust.contains("windows") {
         sig.cc.clear();
@@ -451,13 +527,19 @@ fn normalize(sig: &mut Sig, t: &Target) {
     for s in std::mem::take(&mut sig.params) {
         if let Some((size, align)) = s.ty.strip_prefix("byval").and_then(|b| b.split_once('@')) {
             let (size, align): (usize, usize) = (size.parse().unwrap(), align.parse().unwrap());
+            // These pass a pointer to a copy, which is what rustc spells out.
+            if matches!(t.file, "powerpc" | "sparc" | "wasm") {
+                params.push(Slot::new("ptr".into()));
+                continue;
+            }
             // An empty `byval` occupies no space. PTX is the exception: it is a declared parameter.
             if size == 0 && !t.rust.starts_with("nvptx") {
                 continue;
             }
-            // 32-bit PowerPC passes a pointer to a copy, which is what rustc spells out.
-            if t.file == "powerpc" {
-                params.push(Slot::new("ptr".into()));
+            // 64-bit PowerPC treats `byval` like the doublewords it consists of.
+            if t.file == "powerpc64" {
+                let word = if align >= 16 { 16 } else { 8 };
+                params.extend(vec![Slot::new(format!("i{}", word * 8)); size.div_ceil(word)]);
                 continue;
             }
             // The Arm backend assigns `byval` to core registers and stack like an array of words.
@@ -484,7 +566,7 @@ fn normalize(sig: &mut Sig, t: &Target) {
                 continue;
             }
         }
-        if x86_32 && !s.inreg {
+        if x86_32 && !s.inreg && sig.cc != "x86_vectorcallcc" {
             let words = match s.ty.as_str() {
                 "ptr" | "float" => 1,
                 "i64" | "double" => 2,
@@ -537,7 +619,7 @@ fn normalize(sig: &mut Sig, t: &Target) {
             .into_iter()
             .flat_map(|s| {
                 let n = match s.ty.as_str() {
-                    "i128" if t.rust.starts_with("x86_64") || t.file == "bpf" => 2,
+                    "i128" if t.rust.starts_with("x86_64") || matches!(t.file, "bpf" | "mips64") => 2,
                     "i64" | "double" if t.file == "csky" => 2,
                     "float" if t.file == "csky" => 1,
                     _ => 0,
@@ -572,7 +654,7 @@ fn normalize(sig: &mut Sig, t: &Target) {
             }
         }
     }
-    if matches!(t.file, "loongarch" | "aarch64") {
+    if matches!(t.file, "loongarch" | "aarch64" | "riscv") {
         // `half` and `bfloat` are both simply the low 16 bits of a floating-point register.
         for s in sig.ret.iter_mut().chain(&mut sig.params).filter(|s| s.ty == "bfloat") {
             s.ty = "half".into();
@@ -647,9 +729,13 @@ pub fn compare(t: &Target, case: &Case, rust: &str, c_ir: &str) -> Result<usize,
         // Both languages call a function with this signature, with the same variadic arguments.
         if let (true, Some(a), Some(b)) = (variadic, &rust_call, &c_call) {
             let fixed = c.define(&to_c, t).map_or(0, |d| d.params.len());
-            let (x, y) = (a.params.get(fixed..), b.params.get(fixed..));
-            match (x, y) {
-                (Some(x), Some(y)) if provides(x, y) && provides(y, x) => n += 1,
+            // `va_arg` only reads as much as the type has, so the upper bits do not matter.
+            let rest = |s: &Sig| {
+                let v = s.params.get(fixed..)?.iter();
+                Some(v.map(|s| Slot { ext: None, ..s.clone() }).collect::<Vec<_>>())
+            };
+            match (rest(a), rest(b)) {
+                (Some(x), Some(y)) if provides(&x, &y) => n += 1,
                 _ => fail("Variadic", format!("rustc calls {a}, clang calls {b}")),
             }
         }

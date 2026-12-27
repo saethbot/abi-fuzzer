@@ -7,7 +7,7 @@
 {"id": "x86-fastcall-small-struct", "case": {"target": "i686-linux", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "Fastcall", "params": [{"Struct": {"f": [{"S": "I32"}]}}, {"S": "I32"}, {"S": "I32"}], "ret": null, "seed": 5}]}}
 {"id": "x86_64-softfloat-float-pair", "case": {"target": "x86_64-softfloat", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"Complex": "F32"}], "ret": null, "seed": 5}]}}
 {"id": "powerpc64-elfv1-union", "case": {"target": "powerpc64-linux-v1", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"Union": {"f": [{"S": "F32"}]}}], "ret": null, "seed": 5}]}}
-{"id": "s390x-vector-union", "case": {"target": "s390x-linux-z13", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"Union": {"f": [{"Vector": ["I32", 16]}]}}], "ret": null, "seed": 5}]}}
+{"id": "s390x-vector-in-union-or-array", "case": {"target": "s390x-linux-z13", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"Union": {"f": [{"Vector": ["I32", 16]}]}}], "ret": null, "seed": 5}]}}
 {"id": "x86_64-darwin-x87-union", "case": {"target": "x86_64-darwin", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"Union": {"f": [{"S": "F80"}, {"S": "I32"}]}}], "ret": null, "seed": 5}]}}
 {"id": "x86-union-expansion", "case": {"target": "i686-softfloat", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"Union": {"f": [{"S": "I32"}, {"S": "I32"}], "align": 8}}, {"S": "I32"}], "ret": null, "seed": 5}]}}
 {"id": "x86-thiscall-struct", "case": {"target": "i686-softfloat", "rust_opt": 2, "c_opt": 0, "funcs": [{"conv": "Thiscall", "params": [{"Struct": {"f": [{"S": "I32"}]}}], "ret": null, "seed": 5}]}}
@@ -81,3 +81,5 @@
 {"id": "aarch64-tailcc-stack-size", "case": {"target": "aarch64-linux", "rust_opt": 0, "c_opt": 0, "funcs": [], "extras": [{"kind": "Tail", "tys": [{"Struct": {"f": [{"S": "I64"}, {"S": "I64"}, {"S": "I64"}]}}], "seed": 5}]}}
 {"id": "transparent-union-alignment", "case": {"target": "aarch64-linux", "rust_opt": 0, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"S": "I32"}, {"Transparent": {"inner": {"Struct": {"f": [{"S": "I32"}], "align": 16}}, "zsts": 0, "union": true}}], "ret": null, "seed": 5}]}}
 {"id": "x86_64-avx-union", "case": {"target": "x86_64-linux-avx2", "rust_opt": 0, "c_opt": 0, "funcs": [{"conv": "C", "params": [{"Union": {"f": [{"Vector": ["I32", 16]}], "align": 32}}], "ret": null, "seed": 5}]}}
+{"id": "x86_64-union-f128-doubles", "case": {"target": "x86_64-linux", "rust_opt": 2, "c_opt": 2, "funcs": [{"conv": "C", "params": [{"Union": {"f": [{"S": "F128"}, {"Struct": {"f": [{"S": "F64"}, {"S": "F64"}]}}]}}], "ret": null, "via_ptr": false, "seed": 1}]}}
+{"id": "aarch64-darwin-variadic-vector-struct", "case": {"target": "aarch64-darwin", "rust_opt": 2, "c_opt": 2, "funcs": [{"conv": "C", "params": [{"S": "I32"}], "ret": null, "via_ptr": false, "seed": 1, "va": [{"S": "I32"}, {"Struct": {"f": [{"Vector": ["F32", 16]}]}}]}]}}

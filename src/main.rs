@@ -32,7 +32,8 @@ commands:
   fuzz [--seconds N] [--seed N] [--corpus FILE]
                        fuzz, then save the corpus, the findings and the coverage
   known                check that every known disagreement still fails as described
-  audit                list signatures that differ on targets where programs are executed, and that
+  audit [--seconds N] [--seed N]
+                       list signatures that differ on targets where programs are executed, and that
                        no known disagreement explains
   report               show which ABI code the last run did not reach
   run FILE [--emit DIR]
@@ -178,7 +179,7 @@ fn main_() -> Result<bool, String> {
         }
         "report" => report(&tools),
         "known" => fuzz::check_witnesses(&tools, a.jobs),
-        "audit" => fuzz::audit(&tools, &a.targets, a.jobs).map(|()| true),
+        "audit" => fuzz::audit(&tools, &a.targets, a.seconds, a.seed, a.jobs),
         "run" => {
             let path = a.rest.get(1).ok_or(USAGE)?;
             let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
@@ -197,6 +198,10 @@ fn main_() -> Result<bool, String> {
                 Some(k) => {
                     println!("{k:#?}\nLLVM signatures (unoptimised):");
                     print!("{}", run::signatures(&tools, &info, &case, &dir));
+                    match known::explain(t, &case, k) {
+                        Some(k) => println!("known: {}: {}", k.id, k.why),
+                        None => println!("not explained by any known disagreement"),
+                    }
                     // In a separate directory, to keep the files of the failing program.
                     let sub = dir.join("controls");
                     std::fs::create_dir_all(&sub).map_err(|e| e.to_string())?;
