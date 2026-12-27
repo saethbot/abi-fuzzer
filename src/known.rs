@@ -1206,16 +1206,27 @@ pub const KNOWN: &[Known] = &[
         known(
             "vectorcall-long-double",
             Llvm,
-            "LLVM crashes on `f80` arguments of vectorcall functions, on the way in which clang passes \
-             structs and complex numbers made of `f128`, and outside of Windows, if optimising, on \
-             all structs of more than 16 bytes",
+            "LLVM crashes on `f80` arguments of vectorcall functions, and on the way in which clang \
+             passes structs and complex numbers made of `f128`",
             |t, f| {
-                let win = t.rust.contains("windows");
                 t.is_x86()
                     && f.conv == Conv::Vectorcall
-                    && all(f).any(|t| {
-                        has(t, &[Sc::F80, Sc::F128]) || !win && t.is_agg() && t.layout(8).0 > 16
-                    })
+                    && all(f).any(|t| has(t, &[Sc::F80, Sc::F128]))
+            },
+        ),
+    ),
+    symptom(
+        Symptom::Crash,
+        known(
+            "vectorcall-tail-call",
+            Llvm,
+            "on x86-64 other than Windows, LLVM crashes on tail calls of vectorcall functions if a \
+             struct is passed in memory, because of its size, its alignment or for lack of registers",
+            |t, f| {
+                t.rust.starts_with("x86_64")
+                    && !t.rust.contains("windows")
+                    && f.conv == Conv::Vectorcall
+                    && f.params.iter().any(aggregate_like)
             },
         ),
     ),

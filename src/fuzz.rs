@@ -562,7 +562,9 @@ impl<'a> Fuzzer<'a> {
             for (t, info) in &self.targets {
                 let mut c = Case { target: t.name.into(), ..w.case.clone() };
                 c.legalize(t, info);
-                if c.funcs.iter().any(|f| (k.func)(t, f)) {
+                if c.funcs.iter().any(|f| (k.func)(t, f))
+                    || c.extras.iter().any(|e| (k.extra)(t, e.kind))
+                {
                     v.push(c);
                 }
             }

@@ -6,14 +6,25 @@ clang can pass types back and forth correctly**. Findings are to be reported, no
 
 ## State
 
-The last campaign passes (`dev/last-campaign.txt`; seed 21, 60 jobs, 192 s, exit code 0):
+`dev/last-campaign.txt` has the output of a short campaign (seed 72, 60 jobs, 244 s):
 
-- 18291 programs with 1.9 million value checks, no new findings, none that fail to compile (48 are
-  too large for m68k's branches). 2119 programs fail in a way that `src/known.rs` explains, most of
-  them on purpose, as samples.
-- 5562 of 5727 regions of ABI code are covered (97.1%). Of the others, 93 can only panic, and
+- 19576 programs with 2.1 million value checks. 2441 of them fail in a way that `src/known.rs`
+  explains, most of them on purpose, as samples. None fail to compile, except for 40 that are too large
+  for m68k's branches.
+- One new finding, which made the exit code 1: `vectorcall-tail-call`. It has an entry now.
+- 5563 of 5727 regions of ABI code are covered (97.1%). Of the others, 92 can only panic, and
   `expected-uncovered.txt` gives a reason for the remaining 72.
-- All 82 entries of `src/known.rs` have a witness that still fails as described (`abi-fuzz known`).
+
+All 95 entries of `src/known.rs` have a witness that still fails as described (`abi-fuzz known`).
+Everything that these found has been explained or fixed as well:
+
+| Run on 2026-12-27 | Programs | New findings |
+|---|---|---|
+| Campaign, 1200 s, seed 41 | 93478 | 7 |
+| Campaign, 1500 s, seed 51 | 132618 | 7 |
+| Campaign, 1500 s, seed 61 | 130025 | 3 |
+| Campaign, 240 s, seed 71 | 19915 | 0 |
+| Audit, 300 s, seed 9 | 44032 | 0 |
 
 52 of the 68 targets are executed. These 16 are only compared by their LLVM signatures: arm64ec-windows,
 amdgcn, armv7k-watchos, avr, bpf, csky-linux, i686-darwin, loongarch32-none, msp430, nvptx64,
@@ -21,8 +32,8 @@ powerpc-netbsd, powerpc64-aix, thumbv7a-vexos, thumbv8m-none, xtensa-none, and x
 (which is executed if the host has AVX-512).
 
 This was reproduced from scratch on 2026-12-27 by following the README: fresh clones, an empty cargo
-cache, and none of the earlier builds. The coverage was the same to the region, all 82 known
-disagreements failed as described, and there were no new findings. With 64 processors, LLVM took 12
+cache, and none of the earlier builds. The coverage was the same to the region, all 82 disagreements
+that were known then failed as described, and there were no new findings. With 64 processors, LLVM took 12
 minutes, rustc 3 (at the same time), `setup.sh tool` 3, and the campaign 3. It was the same machine
 and distribution (Arch Linux), so other systems are untested.
 
@@ -32,8 +43,8 @@ including ones where they are not supported and therefore fail.
 
 ## Open items
 
-- A clean campaign means that *this* seed and duration found nothing. The last three longer runs, with
-  other seeds, each turned up something at first. Run more of them:
+- A clean campaign means that *this* seed and duration found nothing. Every run of 20 minutes or more has
+  turned up something so far, so run more of them:
   `abi-fuzz fuzz --seconds 3600 --seed N`.
 - Entries in `known.rs` match by signature, so they can hide other problems in the same function.
   `only(...)` restricts an entry to arguments of certain types; four entries use it. When that was
@@ -107,6 +118,8 @@ For clang and LLVM:
   __attribute__((preserve_most)) int f(int a) { g(a); return a; }`.
   On RISC-V and LoongArch, at `-O0`, the register with the return value is restored to what it was
   before the call (`preserve-most-return`).
+- **`vectorcall-tail-call`:** `clang -O2` crashes on x86-64 Linux with `struct S { long a[3]; };
+  __attribute__((vectorcall)) int g(struct S); int f(struct S *s) { return g(*s); }`.
 - Two miscompilations on M68k, not related to ABIs. To zero-extend a `u16` in `%a1`, it emits
   `and.l #65535, %d1` at `-O0`, which is a different register. And between a comparison and the branch
   that uses its flags, there can be a register copy, which on this architecture sets the flags. This
