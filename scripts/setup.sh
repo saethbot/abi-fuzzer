@@ -1,5 +1,6 @@
 #!/bin/bash
-# Build everything the fuzzer needs, in `build/abi-fuzz` of the surrounding rust-lang/rust checkout.
+# Build everything the fuzzer needs, in `build/abi-fuzz` of the surrounding rust-lang/rust checkout:
+# rustc with coverage instrumentation, clang, lld, GNU ld, and the fuzzer itself.
 # Usage: scripts/setup.sh [STEP]...    Without arguments: all steps, skipping what already exists.
 # Environment: JOBS (default: all processors), ABIFUZZ_QEMU (directory with qemu-*-static).
 set -euo pipefail
@@ -65,9 +66,10 @@ binutils() {
 
 # User-mode QEMU. Not built here: every distribution has a package (`qemu-user-static`).
 qemu() {
-    local dir=${ABIFUZZ_QEMU:-$root/pkgs/qemu/usr/bin}
-    [ -x "$dir/qemu-aarch64-static" ] && return
-    dir=$(dirname "$(command -v qemu-aarch64-static || true)")
+    local dir=${ABIFUZZ_QEMU:-}
+    [ -n "$dir" ] || { [ -x "$root/pkgs/qemu/usr/bin/qemu-aarch64-static" ] && return; }
+    # Link to it from where the fuzzer looks, so that the variable is only needed once.
+    [ -n "$dir" ] || dir=$(dirname "$(command -v qemu-aarch64-static || true)")
     [ -x "$dir/qemu-aarch64-static" ] ||
         die "no QEMU; install qemu-user-static, or point ABIFUZZ_QEMU to where its binaries are"
     mkdir -p "$root/pkgs/qemu/usr/bin"
@@ -82,6 +84,9 @@ tool() {
     "$root/tool/release/abi-fuzz" prepare --jobs "$jobs"
 }
 
+for t in cargo cmake ninja make c++ python3 curl; do
+    command -v $t > /dev/null || die "$t is required"
+done
 [ $# -gt 0 ] || set -- qemu binutils llvm compiler tool
 for step; do
     case $step in

@@ -11,9 +11,11 @@ See [NOTES.md](NOTES.md) for the state of things, the findings so far, and what 
 
 ## Setup
 
-This needs an x86-64 Linux host, about 13 GB of disk space on top of the sources, cmake, ninja, a C++ compiler and
-`qemu-user-static`. The repository has to be cloned into a rust-lang/rust checkout. It was developed
-against commit `143bfab4aedf6c025c0becfe9fb73f928b2c56f9` (1.103.0-nightly, 2026-12-26):
+This needs an x86-64 Linux host, about 13 GB of disk space on top of the sources, a recent cargo (from
+rustup, for example), cmake, ninja, make, a C++ compiler, python3, curl, and `qemu-user-static`
+(tested with 11.2; if it is not in the `PATH`, set `ABIFUZZ_QEMU` to the directory with the
+`qemu-*-static` binaries when running the script). The repository has to be cloned into a
+rust-lang/rust checkout. It was developed against commit `143bfab4aedf6c025c0becfe9fb73f928b2c56f9` (1.103.0-nightly, 2026-12-26):
 
     git clone https://github.com/rust-lang/rust && cd rust
     git checkout 143bfab4aedf6c025c0becfe9fb73f928b2c56f9
@@ -53,9 +55,8 @@ is on. They are recognised, counted, and mostly avoided by the random generator,
 hide other problems. `known-witnesses.jsonl` has a minimal test case for each. `abi-fuzz known`
 requires every one of them to fail, which also proves that both oracles do catch mismatches.
 
-**Coverage** is measured by region (`src/cov.rs`). The report ignores regions that can only panic,
-and fails if anything else is not reached, unless `expected-uncovered.txt` gives a reason. Small and generic functions are compiled into the crates that
-use them, so those are instrumented as well; see `scripts/instrument-wrapper.sh`.
+**Coverage** of the ABI code decides which test cases are worth keeping and mutating, and shows what
+has not been tested. See below.
 
 **Constructs that C does not have** (closures, coroutines, trait objects, `extern "tail"`, unsized
 arguments, ...) are in `src/extra.rs`. Those run from Rust to Rust, or are only compiled.
@@ -71,5 +72,47 @@ arguments, ...) are in `src/extra.rs`. Those run from Rust to Rust, or are only 
 | `src/irsig.rs` | Comparison of LLVM signatures |
 | `src/fuzz.rs`, `src/reduce.rs` | The fuzzing loop and the reducer |
 | `src/known.rs` | Known disagreements |
-| `src/cov.rs` | Coverage |
+| `src/cov.rs`, `scripts/coverage.sh` | Coverage |
+| `scripts/instrument-wrapper.sh`, `bootstrap.toml` | How the instrumented compiler is built |
 | `dev/` | Helper scripts from development |
+
+## Coverage
+
+**Instrumentation.** `setup.sh compiler` builds rustc with `scripts/instrument-wrapper.sh` as
+`RUSTC_WRAPPER`, which adds `-Cinstrument-coverage -Zcoverage-options=branch` to some crates:
+
+- those that contain ABI code. `SCOPE` in `src/cov.rs` lists the exact files;
+- those that use it, because small and generic functions are compiled into the crates that call them;
+- `rustc_driver`, because the profiler runtime is only linked if that is instrumented.
+
+Such a compiler writes a profile to `$LLVM_PROFILE_FILE` whenever it runs. `setup.sh tool` stops with
+an error if it does not. It also looks up which counters belong to ABI code, and saves that in
+`build/abi-fuzz/covmap.json`. So run `setup.sh compiler tool` after every change to rustc.
+
+**While fuzzing,** there is a line every ten seconds. `cov 1904/2051` means that 1904 of the 2051
+counters in ABI code have been hit. A test case that hits a new one, or hits one more often than any
+before, is kept as a starting point for others.
+
+**At the end,** and again with `abi-fuzz report`, there is a table of covered regions per file, and a list
+of all regions that were not reached. A campaign only succeeds if that list is empty. It leaves out:
+
+- regions that can only panic, since reaching those is a bug that is reported as such;
+- what `expected-uncovered.txt` gives a reason for. Entries that no longer apply are reported.
+
+**In detail,** `scripts/coverage.sh` shows the last campaign's coverage with `llvm-cov`:
+
+    scripts/coverage.sh                  # table with regions, functions, lines and branches
+    scripts/coverage.sh sparc64.rs       # source with execution counts
+    scripts/coverage.sh --html DIR       # everything as web pages
+
+The table can show slightly less than `abi-fuzz report`. Generic functions such as `compute_abi` exist once
+per architecture, of which `llvm-cov` only counts the best covered one; `report` counts what any of
+them reaches.
+
+The raw data is in `build/abi-fuzz/total.profraw`. It covers one campaign, not all of them; the saved
+corpus is replayed at the start of each.
+
+**To measure other code,** add its path to `SCOPE`, and its crate to `instrument-wrapper.sh` if it is not
+there yet. Cargo does not notice changes to the wrapper: delete the crate's directory and that of
+`rustc_driver` in `build/abi-fuzz/rust/x86_64-unknown-linux-gnu/stage1-rustc/*/release/build`, and run
+`setup.sh compiler tool`.
