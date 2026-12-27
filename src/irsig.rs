@@ -586,7 +586,8 @@ fn normalize(sig: &mut Sig, t: &Target) {
                 continue;
             }
         }
-        if x86_32 && !s.inreg && sig.cc != "x86_vectorcallcc" {
+        // Vectorcall uses XMM registers for floats, but integers without `inreg` are on the stack, too.
+        if x86_32 && !s.inreg && (sig.cc != "x86_vectorcallcc" || s.ty.starts_with('i')) {
             let words = match s.ty.as_str() {
                 "ptr" | "float" => 1,
                 "i64" | "double" => 2,

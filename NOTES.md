@@ -96,7 +96,8 @@ For clang and LLVM:
 - **`sparc64-float-before-aligned`:** `void f(float, struct S)` on sparc64-linux, where `S` is aligned to 16
   bytes, for example `struct { __int128 i; }`. Clang does not count the `float` as an argument slot
   (`Size / 64` in `SparcV9ABIInfo::classifyType`) and does not skip one to align `S`.
-- `x86_64-softfloat-variadic-aligned`: clang is not consistent with itself there.
+- `x86_64-softfloat-register-count`: without SSE, LLVM passes floats in integer registers, but clang does
+  not expect that, and is not even consistent with itself as a result. GCC passes them on the stack.
 - `x86_64-avx-union`, `aarch64-darwin-variadic-vector-struct`, `mips-empty-struct-alignment`, and
   the others marked `Llvm`.
 - **`preserve_most`, which is `extern "rust-cold"`.** On 32-bit x86, LLVM saves the registers of 64-bit
@@ -106,10 +107,11 @@ For clang and LLVM:
   __attribute__((preserve_most)) int f(int a) { g(a); return a; }`.
   On RISC-V and LoongArch, at `-O0`, the register with the return value is restored to what it was
   before the call (`preserve-most-return`).
-- Two miscompilations on M68k at `-O0`, not related to ABIs. To zero-extend a `u16` in `%a1`, it emits
-  `and.l #65535, %d1`, which is a different register. And between a comparison and the branch that uses
-  its flags, there can be a register copy, which on this architecture sets the flags. The fuzzer
-  therefore uses at least `-O1` there (`Target::opt`).
+- Two miscompilations on M68k, not related to ABIs. To zero-extend a `u16` in `%a1`, it emits
+  `and.l #65535, %d1` at `-O0`, which is a different register. And between a comparison and the branch
+  that uses its flags, there can be a register copy, which on this architecture sets the flags. This
+  happens at `-O1` as well, for example in `let x = [a != 0, b != 0, c != 0]` with volatile `u64`s. The
+  fuzzer therefore uses at least `-O1` there (`Target::opt`) and creates `bool`s without comparisons.
 
 Unless it says otherwise, what the entries say about GCC and MSVC is from memory, and neither was run.
 
@@ -150,7 +152,7 @@ Entries marked `Deliberate` or `Unspecified` are not rustc bugs, and `Llvm` ones
 - `extern "rust-cold"` functions were tested with a single argument, which they return. On RISC-V, it
   arrives in the register for the return value, so a function that does not return anything passes. The
   systematic part now has an argument in front of it.
-- The control group can pass by accident, too, as it did for `x86_64-softfloat-variadic-aligned`. "C to C
+- The control group can pass by accident, too, as it did for `x86_64-softfloat-register-count`. "C to C
   works" does not mean that clang is right.
 - Clang leaves two files in `/tmp` whenever it crashes, unless it gets `-fno-crash-diagnostics`.
 - A tool that prints its findings at the end looks clean if it was interrupted. `audit` says how many

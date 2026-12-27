@@ -762,16 +762,19 @@ pub const KNOWN: &[Known] = &[
         },
     ),
     known(
-        "x86_64-softfloat-variadic-aligned",
+        "x86_64-softfloat-register-count",
         Llvm,
-        "clang (and rustc, which does the same) counts floats as SSE registers even if they are passed in \
-         integer registers, and so is wrong about how many of those are left. If an aligned struct in the \
-         variable part has to go on the stack because of that, it is not aligned there, but `va_arg` \
-         expects it to be. C to C only works if there happens to be a copy at that address",
+        "without SSE, LLVM passes floats in integer registers. (GCC 16.2.1 passes them on the stack.) \
+         Neither clang nor rustc takes that into account when they count how many of those are left. If \
+         there is only one, LLVM does not split the `i128` that clang uses for a struct, but it does \
+         split rustc's `{ i64, i64 }`. And aligned structs in the variable part are not aligned if they \
+         have to go on the stack, but `va_arg` expects them to be. C to C only works for these if \
+         there happens to be a copy at that address",
         |t, f| {
             t.name == "x86_64-softfloat"
                 && f.params.iter().any(|p| has(p, &[Sc::F32, Sc::F64]))
-                && f.va.iter().flatten().any(|p| p.is_agg() && p.layout(8).1 >= 16)
+                && (f.va.iter().flatten().any(|p| p.is_agg() && p.layout(8).1 >= 16)
+                    || f.params.iter().any(|p| p.is_agg() && has(p, &[Sc::I128, Sc::U128])))
         },
     ),
     known(

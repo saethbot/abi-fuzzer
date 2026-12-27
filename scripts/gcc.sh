@@ -20,5 +20,5 @@ fuzz=("$main/tool/release/abi-fuzz" --root "$root" --target x86_64-linux --targe
 # This fails because of the coverage, which is low with only two targets.
 "${fuzz[@]}" fuzz --seconds "${1:-30}" --seed "${2:-0}" > "$root/log.txt" || true
 sed -n '/^known disagreements (/,/^$/p' "$root/log.txt" | grep -v " 0 failed    0 passed" || true
-sed -n '/new findings:$/,/^$/p' "$root/log.txt"
+sed -n '/new findings:$/,/^$/p' "$root/log.txt" | sed 's/rustc != clang/rustc != GCC/'
 echo "the complete output is in $root/log.txt"

@@ -409,7 +409,11 @@ impl<'a> Emitter<'a> {
             Sc::I64 | Sc::U64 | Sc::I128 | Sc::U128 => {
                 format!("({}u{} as {r})", hex(b), s.size(8) * 8)
             }
-            Sc::Bool => format!("(dirty({}) != 0)", b),
+            // Not `dirty(b) != 0`, which LLVM miscompiles on m68k, see NOTES.md.
+            Sc::Bool => {
+                let byte = 0x5bad_c0de_1357_9b00 | b as u64;
+                format!("core::mem::transmute::<u8, bool>(dirty({byte:#x}) as u8)")
+            }
             Sc::F16 | Sc::F32 | Sc::F64 | Sc::F128 | Sc::Bf16 => {
                 format!("{r}::from_bits({})", hex(b))
             }
@@ -621,7 +625,10 @@ impl<'a> Emitter<'a> {
                 let garbage = 0x5bad_c0de_1357_9bdf_u64 << (s.size(8) * 8);
                 format!("({c})dirty({:#x}ULL)", garbage | b as u64)
             }
-            Sc::Bool => format!("dirty({b}) != 0"),
+            Sc::Bool => {
+                let byte = 0x5bad_c0de_1357_9b00 | b as u64;
+                format!("((union {{ u8 i; _Bool b; }}){{ (u8)dirty({byte:#x}ULL) }}).b")
+            }
             _ => self.c_scalar_const(s, hi, lo, b),
         }
     }
