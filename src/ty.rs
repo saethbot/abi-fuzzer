@@ -93,7 +93,8 @@ pub enum Ty {
     CEnum(ERepr, u8),
     Struct(Agg),
     Union(Agg),
-    /// `#[repr(transparent)]`. C has no equivalent, so there it is spelled as the inner type.
+    /// `#[repr(transparent)]`. C has no equivalent, so there it is spelled as the inner type. `zsts`
+    /// selects one of several combinations of fields without a size.
     Transparent { inner: Box<Ty>, zsts: u8, union: bool },
     /// Only ever appears inside an aggregate, as in C.
     Array(Box<Ty>, u16),
@@ -536,7 +537,7 @@ fn gen_ty_unchecked(p: &Palette, r: &mut Rng, depth: u32) -> Ty {
         }
         3 => Ty::Transparent {
             inner: Box::new(gen_ty(p, r, depth + 1)),
-            zsts: r.below(3) as u8,
+            zsts: r.below(4) as u8,
             union: r.chance(1, 4),
         },
         4 => Ty::Array(Box::new(gen_ty(p, r, depth + 1)), *r.pick(&[0, 1, 1, 2, 2, 3, 4, 5])),
@@ -580,7 +581,7 @@ impl Ty {
                     2 => Ty::Union(Agg { f: vec![inner], ..Agg::default() }),
                     _ => Ty::Transparent {
                         inner: Box::new(inner),
-                        zsts: r.below(3) as u8,
+                        zsts: r.below(4) as u8,
                         union: r.chance(1, 3),
                     },
                 };
@@ -609,7 +610,7 @@ impl Ty {
                 }
             }
             Ty::Transparent { inner, zsts, union } => match r.below(4) {
-                0 => *zsts = r.below(3) as u8,
+                0 => *zsts = r.below(4) as u8,
                 1 => *union = !*union,
                 _ => inner.mutate_once(p, r, depth + 1),
             },

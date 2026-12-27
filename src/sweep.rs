@@ -89,6 +89,8 @@ fn shapes(l: &Ty) -> Vec<Ty> {
         transparent(l, false),
         transparent(l, true),
         transparent(&st(&[l]), true),
+        Ty::Transparent { inner: Box::new(l.clone()), zsts: 3, union: false },
+        Ty::Transparent { inner: Box::new(st(&[l, l])), zsts: 3, union: false },
         transparent(&Ty::Struct(Agg { align: Some(16), ..agg(vec![l.clone()]) }), true),
         Ty::Union(Agg { align: Some(32), ..agg(vec![l.clone()]) }),
         st(&[&transparent(l, true), l]),

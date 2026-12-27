@@ -638,6 +638,17 @@ fn normalize(sig: &mut Sig, t: &Target) {
             _ => vec![s],
         })
         .collect();
+    if t.file == "mips64" {
+        // Eight arguments go in registers, of one kind or the other. On the stack, the kind does not
+        // matter. rustc only looks for doubles in the first eight words of a struct.
+        let mut used = 0;
+        for s in &mut sig.params {
+            if used >= 8 && s.ty == "double" {
+                s.ty = "i64".into();
+            }
+            used += if s.ty == "fp128" { 2 } else { 1 };
+        }
+    }
     if t.file == "xtensa" {
         // Six argument registers. rustc spells out what does not fit as `byval`, whereas clang
         // leaves that to the backend; the bytes on the stack are the same.

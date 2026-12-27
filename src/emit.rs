@@ -387,6 +387,9 @@ impl<'a> Emitter<'a> {
         match n {
             0 => ("", ""),
             1 => ("", ", ()"),
+            // Unlike the others, this one does not have a "trivial ABI" according to rustc, and since
+            // it comes first, the payload is not the first field.
+            3 => ("[u8; 0], ", ""),
             _ => ("(), ", ", core::marker::PhantomData<u64>"),
         }
     }
@@ -448,6 +451,7 @@ impl<'a> Emitter<'a> {
                     format!("{id} {{ a: {e} }}")
                 } else {
                     let (pre, post) = Self::zst_fields(*zsts);
+                    let pre = pre.replace("[u8; 0]", "[]");
                     format!("{id}({pre}{e}{})", post.replace("<u64>", ""))
                 }
             }

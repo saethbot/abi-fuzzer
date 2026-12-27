@@ -41,7 +41,10 @@ including ones where they are not supported and therefore fail.
   `x86-regparm` and `powerpc-sparc-complex` are broad and would be next. Conversely, many entries
   match signatures that work (see the "passed" column). A wrong return value is no longer blamed on
   entries about arguments: `x86-fastcall-small-struct` had hidden `vectorcall-hva` on Linux that way.
-- Nothing has been reported upstream yet, and it was not checked whether issues exist already.
+- Nothing has been reported upstream yet. A search for existing issues on 2026-12-27 found one for
+  `mixed-vector-aggregate`, and rust-lang/rust#164207 and #164912 for the same panic as
+  `x86_64-windows-empty-return` (the latter is closed, but it still happens here). For the others,
+  only a few phrases were tried, so search again before reporting.
 - Once, clang ran for over 20 seconds on an arm64-apple-macosx program. Not reproduced.
 - `irsig.rs` treats narrow integers as whole registers on big-endian targets other than MIPS, too, so
   the audit cannot tell on which side of a register a value is.
@@ -56,6 +59,7 @@ including ones where they are not supported and therefore fail.
   powerpc64le-linux and powerpc64-musl. `HomogeneousAggregate::merge` in
   `compiler/rustc_abi/src/callconv.rs` compares whole `Reg`s, including `hint_vector_elem`, a field
   that came with commit `6f428df8dfe` (2026-04-08) and is documented to be an optimisation hint.
+  Reported as rust-lang/rust#167592; #167595 is an open pull request that fixes it.
 - **`sparc64-hidden-pointer`:** `extern "C" fn(S) -> Big` on sparc64-linux, where `S` is aligned to 16
   bytes and `Big` is larger than 32 bytes, for example `#[repr(C, align(16))] struct S(u64, u64)` and
   `[u64; 5]` in a struct. All of `S` arrives wrong, in both directions. `compute_ret_abi` in
