@@ -4,6 +4,10 @@ set -euo pipefail
 R=$(cd "$(dirname "$0")/../../../.." && pwd); T=$R/src/tools/abi-fuzz; B=$R/build/abi-fuzz
 G="git --git-dir=$B/publish.git --work-tree=$T"
 msg=$(cat); cd "$T"
+# With the rustfmt that `x.py fmt` has downloaded, if it has been used.
+F=$R/build/host/rustfmt
+[ ! -x "$F/bin/rustfmt" ] ||
+    LD_LIBRARY_PATH=$F/lib "$F/bin/rustfmt" --edition 2024 --config-path "$R" src/main.rs
 CARGO_TARGET_DIR=$B/tool cargo test --release 2>&1 | grep -E "^test result|^error|FAILED|panicked" || true
 CARGO_TARGET_DIR=$B/tool cargo test --release > /dev/null 2>&1
 CARGO_TARGET_DIR=$B/tool cargo build --release 2>&1 | tail -1

@@ -96,7 +96,11 @@ pub fn build_core(tools: &Tools, t: &Target) -> Result<(), String> {
             .arg(&src)
             .args(["--target", t.rust, "--cap-lints=allow", "-Cpanic=abort", "-Copt-level=2"])
             .args(["-Cdebug-assertions=off", "-Zforce-unstable-if-unmarked", "-Zalways-encode-mir"])
-            .args(["-Zcross-crate-inline-threshold=always", "-Cmetadata=abi", "-Cextra-filename=-abi"])
+            .args([
+                "-Zcross-crate-inline-threshold=always",
+                "-Cmetadata=abi",
+                "-Cextra-filename=-abi",
+            ])
             .args(t.rflags)
             .arg("--sysroot")
             .arg(dir.join("sysroot"))
@@ -151,9 +155,10 @@ pub fn build_builtins(tools: &Tools, t: &Target) -> Result<(), String> {
     for f in &files {
         let stem = f.file_stem().unwrap().to_string_lossy().into_owned();
         // Hosted-only parts, and C versions of routines that Hexagon has in assembly.
-        let hosted = ["emutls", "gcc_personality", "eprintf", "atomic", "clear_cache", "enable_exec"]
-            .iter()
-            .any(|h| stem.starts_with(h));
+        let hosted =
+            ["emutls", "gcc_personality", "eprintf", "atomic", "clear_cache", "enable_exec"]
+                .iter()
+                .any(|h| stem.starts_with(h));
         if !["c", "S"].iter().any(|e| f.extension().is_some_and(|x| x == *e)) || hosted {
             continue;
         }
@@ -188,8 +193,14 @@ fn accepts(tools: &Tools, t: &Target, info: &Info, dir: &Path, ty: Ty, va: bool)
         via_ptr: false,
         seed: 1,
     };
-    let case =
-        Case { target: t.name.into(), rust_opt: 0, c_opt: 0, funcs: vec![f], extras: vec![], flag: None };
+    let case = Case {
+        target: t.name.into(),
+        rust_opt: 0,
+        c_opt: 0,
+        funcs: vec![f],
+        extras: vec![],
+        flag: None,
+    };
     !matches!(
         run::compile_only(tools, t, info, &case, dir),
         Some(Kind::RustReject(_) | Kind::ClangReject(_) | Kind::RustIce(_) | Kind::ClangCrash(_))
@@ -306,7 +317,9 @@ pub fn all(tools: &Tools, only: &[String], jobs: usize) -> Result<(), String> {
     std::thread::scope(|s| {
         for _ in 0..jobs.min(list.len()) {
             s.spawn(|| {
-                while let Some(t) = list.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                while let Some(t) =
+                    list.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                {
                     let r = build_core(tools, t)
                         .and_then(|()| build_rt(tools, t))
                         .and_then(|()| build_builtins(tools, t))

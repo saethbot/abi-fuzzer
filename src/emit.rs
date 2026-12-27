@@ -406,15 +406,21 @@ impl<'a> Emitter<'a> {
                 let garbage = 0x5bad_c0de_1357_9bdf_u64 << w;
                 format!("(dirty({:#x}) as {r})", garbage | b as u64)
             }
-            Sc::I64 | Sc::U64 | Sc::I128 | Sc::U128 => format!("({}u{} as {r})", hex(b), s.size(8) * 8),
+            Sc::I64 | Sc::U64 | Sc::I128 | Sc::U128 => {
+                format!("({}u{} as {r})", hex(b), s.size(8) * 8)
+            }
             Sc::Bool => format!("(dirty({}) != 0)", b),
-            Sc::F16 | Sc::F32 | Sc::F64 | Sc::F128 | Sc::Bf16 => format!("{r}::from_bits({})", hex(b)),
+            Sc::F16 | Sc::F32 | Sc::F64 | Sc::F128 | Sc::Bf16 => {
+                format!("{r}::from_bits({})", hex(b))
+            }
             Sc::F80 => format!("mk_f80({hi:#x}, {lo:#x})"),
             Sc::PpcF128 => format!("mk_ppcf128({hi:#x}, {lo:#x})"),
             Sc::Ptr => format!("core::ptr::without_provenance::<u8>({})", hex(b)),
             Sc::OptRef => if b == 0 { "None" } else { "Some(&ABI_ANCHOR)" }.into(),
             Sc::OptFn => if b == 0 { "None" } else { "Some(abi_anchor_fn)" }.into(),
-            Sc::NonZero => format!("core::mem::transmute::<u32, core::num::NonZero<u32>>({})", hex(b)),
+            Sc::NonZero => {
+                format!("core::mem::transmute::<u32, core::num::NonZero<u32>>({})", hex(b))
+            }
         }
     }
 
@@ -507,7 +513,8 @@ impl<'a> Emitter<'a> {
             (Ty::S(s), Val::Bits(b)) => {
                 let id = self.check_id(path);
                 if let Some(want) = widened(*s, *b) {
-                    writeln!(out, "    check_wide({{ {e} }} as i64 as u64, {want:#x}, {id});").unwrap();
+                    writeln!(out, "    check_wide({{ {e} }} as i64 as u64, {want:#x}, {id});")
+                        .unwrap();
                     return;
                 }
                 let cond = self.rust_scalar_eq(*s, e, *b);
@@ -533,14 +540,23 @@ impl<'a> Emitter<'a> {
                 let t = self.fresh();
                 writeln!(out, "    let t{t} = {{ {e} }};").unwrap();
                 for (f, v) in ["re", "im"].iter().zip(vs) {
-                    self.rust_check(out, &format!("t{t}.{f}"), &format!("{path}.{f}"), &Ty::S(*s), v);
+                    self.rust_check(
+                        out,
+                        &format!("t{t}.{f}"),
+                        &format!("{path}.{f}"),
+                        &Ty::S(*s),
+                        v,
+                    );
                 }
             }
             (Ty::CEnum(..), Val::Variant(i, _)) => {
                 let id = self.check_id(path);
                 let n = self.rust_ty(ty);
-                writeln!(out, "    abi_check(({{ {e} }} as i64 == {n}::V{i} as i64) as u32, {id});")
-                    .unwrap();
+                writeln!(
+                    out,
+                    "    abi_check(({{ {e} }} as i64 == {n}::V{i} as i64) as u32, {id});"
+                )
+                .unwrap();
             }
             (Ty::Struct(g), Val::Fields(vs)) => {
                 for (i, (t, v)) in g.f.iter().zip(vs).enumerate() {
@@ -548,10 +564,22 @@ impl<'a> Emitter<'a> {
                 }
             }
             (Ty::Union(g), Val::Variant(i, vs)) => {
-                self.rust_check(out, &format!("{e}.f{i}"), &format!("{path}.f{i}"), &g.f[*i], &vs[0]);
+                self.rust_check(
+                    out,
+                    &format!("{e}.f{i}"),
+                    &format!("{path}.f{i}"),
+                    &g.f[*i],
+                    &vs[0],
+                );
             }
             (Ty::Transparent { inner, zsts, union }, v) => {
-                let f = if *union { "a" } else if *zsts > 1 { "1" } else { "0" };
+                let f = if *union {
+                    "a"
+                } else if *zsts > 1 {
+                    "1"
+                } else {
+                    "0"
+                };
                 self.rust_check(out, &format!("{e}.{f}"), path, inner, v);
             }
             (Ty::Array(t, _), Val::Fields(vs)) => {
@@ -567,11 +595,8 @@ impl<'a> Emitter<'a> {
                 let n = self.rust_ty(ty);
                 let k = self.fresh();
                 let binds: Vec<_> = (0..vs.len()).map(|j| format!("m{k}_{j}")).collect();
-                let pat = if vs.is_empty() {
-                    String::new()
-                } else {
-                    format!("({})", binds.join(", "))
-                };
+                let pat =
+                    if vs.is_empty() { String::new() } else { format!("({})", binds.join(", ")) };
                 let mut body = String::new();
                 for (j, (t, v)) in tys[*i].iter().zip(vs).enumerate() {
                     let p = format!("{path}.V{i}.{j}");
@@ -637,7 +662,9 @@ impl<'a> Emitter<'a> {
     /// Emit statements that store `v` into the C lvalue `e`.
     fn c_init(&mut self, out: &mut String, e: &str, ty: &Ty, v: &Val) {
         match (ty, v) {
-            (Ty::S(s), Val::Bits(b)) => writeln!(out, "  {e} = {};", self.c_scalar(*s, *b)).unwrap(),
+            (Ty::S(s), Val::Bits(b)) => {
+                writeln!(out, "  {e} = {};", self.c_scalar(*s, *b)).unwrap()
+            }
             (Ty::Vector(s, _), Val::Fields(vs)) => {
                 let es: Vec<_> = vs
                     .iter()
@@ -832,10 +859,18 @@ impl<'a> Emitter<'a> {
         if variadic {
             rs_extern.push("...".into());
         }
-        writeln!(rs, "unsafe extern \"{abi}\" {{ fn c_callee_{k}({}){rs_ret}; }}", rs_extern.join(", "))
-            .unwrap();
+        writeln!(
+            rs,
+            "unsafe extern \"{abi}\" {{ fn c_callee_{k}({}){rs_ret}; }}",
+            rs_extern.join(", ")
+        )
+        .unwrap();
         rs += &va_reader;
-        writeln!(rs, "#[unsafe(no_mangle)]\n#[inline(never)]\npub unsafe extern \"C\" fn rs_caller_{k}() {{").unwrap();
+        writeln!(
+            rs,
+            "#[unsafe(no_mangle)]\n#[inline(never)]\npub unsafe extern \"C\" fn rs_caller_{k}() {{"
+        )
+        .unwrap();
         let mut names = vec![];
         for (i, (t, v)) in f.params.iter().zip(&args).enumerate() {
             let e = self.rust_expr(t, v);
@@ -892,8 +927,11 @@ impl<'a> Emitter<'a> {
             }
             if fwd {
                 // Rust hands its va_list to C.
-                writeln!(rs, "    unsafe extern \"C\" {{ fn c_va_{k}(ap: VaList<'_>); }}\n    c_va_{k}(ap);")
-                    .unwrap();
+                writeln!(
+                    rs,
+                    "    unsafe extern \"C\" {{ fn c_va_{k}(ap: VaList<'_>); }}\n    c_va_{k}(ap);"
+                )
+                .unwrap();
                 writeln!(c, "void c_va_{k}(__builtin_va_list ap) {{").unwrap();
                 self.c_va_read(&mut c, va, &va_vals);
                 writeln!(c, "}}").unwrap();
@@ -987,15 +1025,24 @@ impl<'a> Emitter<'a> {
             .iter()
             .map(|t| {
                 let n = &self.names[t].rust;
-                format!("    core::mem::size_of::<{n}>() as u32, core::mem::align_of::<{n}>() as u32,\n")
+                format!(
+                    "    core::mem::size_of::<{n}>() as u32, core::mem::align_of::<{n}>() as u32,\n"
+                )
             })
             .collect();
         let len = 2 * order.len() + 1;
-        writeln!(self.rs_items, "#[unsafe(no_mangle)]\npub static RS_LAYOUT: [u32; {len}] = [\n{rows}    0];")
-            .unwrap();
+        writeln!(
+            self.rs_items,
+            "#[unsafe(no_mangle)]\npub static RS_LAYOUT: [u32; {len}] = [\n{rows}    0];"
+        )
+        .unwrap();
         writeln!(self.c_items, "const u32 C_LAYOUT[] = {{\n{table}  0 }};").unwrap();
-        writeln!(self.rs_items, "unsafe extern \"C\" {{ static C_LAYOUT: [u32; {}]; }}", 2 * order.len() + 1)
-            .unwrap();
+        writeln!(
+            self.rs_items,
+            "unsafe extern \"C\" {{ static C_LAYOUT: [u32; {}]; }}",
+            2 * order.len() + 1
+        )
+        .unwrap();
         self.rs_main.insert_str(0, &body);
     }
 

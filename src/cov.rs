@@ -330,7 +330,8 @@ pub fn is_diverging(tools: &Tools, r: &Region) -> bool {
     let body = std::iter::once(first).chain(lines[(from + 1).min(to)..to].iter().copied());
     const DIVERGE: &[&str] = &["unreachable!(", "bug!(", "panic!(", ".fatal("];
     // The region has to *start* with the diverging call, ignoring braces and match-arm patterns.
-    let mut toks = body.map(str::trim).filter(|l| !l.is_empty() && *l != "{" && !l.starts_with("//"));
+    let mut toks =
+        body.map(str::trim).filter(|l| !l.is_empty() && *l != "{" && !l.starts_with("//"));
     toks.next().is_some_and(|l| {
         let l = l.trim_start_matches("{").trim();
         DIVERGE.iter().any(|d| l.starts_with(d) || l.starts_with(&format!("std::{d}")))

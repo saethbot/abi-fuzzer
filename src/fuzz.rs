@@ -11,17 +11,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::case::{Case, FLAGS, Func, MAX_FUNCS};
 use crate::cov::{CovMap, Global};
-use crate::emit;
 use crate::extra::{self, Extra, X};
 use crate::known::{self, KNOWN};
 use crate::prepare::Info;
-use crate::reduce;
 use crate::rng::Rng;
 use crate::run::{self, Controls, Kind};
-use crate::sweep;
 use crate::target::{TARGETS, Target};
 use crate::tools::Tools;
 use crate::ty::Ty;
+use crate::{emit, reduce, sweep};
 
 /// A failure, as stored on disk.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -64,7 +62,11 @@ impl Finding {
             )
         });
         let extras = self.case.extras.iter().map(|x| {
-            format!("{:?}({})", x.kind, x.tys.iter().map(|t| t.shape()).collect::<Vec<_>>().join("; "))
+            format!(
+                "{:?}({})",
+                x.kind,
+                x.tys.iter().map(|t| t.shape()).collect::<Vec<_>>().join("; ")
+            )
         });
         let sig: Vec<String> = funcs.chain(extras).collect();
         format!("{} | {} | {}", self.case.target, self.class, sig.join(" && "))
@@ -248,7 +250,9 @@ pub fn audit(
                 let dir = tools.root.join("work").join(format!("a{id}"));
                 std::fs::create_dir_all(&dir).expect("create work directory");
                 loop {
-                    let (ti, mut c) = if let Some((ti, c)) = work.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let (ti, mut c) = if let Some((ti, c)) =
+                        work.get(next.fetch_add(1, Ordering::Relaxed))
+                    {
                         (*ti, c.clone())
                     } else if start.elapsed().as_secs() < seconds {
                         let ti = r.below(targets.len());
@@ -383,7 +387,9 @@ impl<'a> Fuzzer<'a> {
             let (a, b) = case.funcs.split_at(case.funcs.len() / 2);
             let half = |f: &[Func]| Case { funcs: f.to_vec(), ..case.clone() };
             // Not short-circuiting. If both halves pass, the failure needs all of the program.
-            if !self.step(&half(a), ti, dir, reduce_budget) | !self.step(&half(b), ti, dir, reduce_budget) {
+            if !self.step(&half(a), ti, dir, reduce_budget)
+                | !self.step(&half(b), ti, dir, reduce_budget)
+            {
                 return false;
             }
         }
@@ -508,20 +514,22 @@ impl<'a> Fuzzer<'a> {
     pub fn starters(&self, r: &mut Rng) -> Vec<Case> {
         let mut v: Vec<Case> =
             self.targets.iter().flat_map(|(t, info)| sweep::programs(t, info)).collect();
-        let mut add = |kind, t: &Target, info: &Info, tys: Option<Vec<Ty>>, j: usize, r: &mut Rng| {
-            let mut c = Case::random(t, info, r);
-            let mut x = Extra::of(kind, info, r);
-            x.tys = tys.unwrap_or(x.tys);
-            c.extras = vec![x];
-            c.funcs.clear();
-            // At both optimisation levels, because most attributes are only emitted when optimising,
-            // and then also with each of the flags.
-            c.rust_opt = [0, 2][j % 2];
-            c.flag = [None, None, None, Some(1), None, Some(0), None, Some(2), None, Some(3)][j % 10]
-                .map(|i: usize| FLAGS[i].to_string());
-            c.legalize(t, info);
-            v.push(c);
-        };
+        let mut add =
+            |kind, t: &Target, info: &Info, tys: Option<Vec<Ty>>, j: usize, r: &mut Rng| {
+                let mut c = Case::random(t, info, r);
+                let mut x = Extra::of(kind, info, r);
+                x.tys = tys.unwrap_or(x.tys);
+                c.extras = vec![x];
+                c.funcs.clear();
+                // At both optimisation levels, because most attributes are only emitted when optimising,
+                // and then also with each of the flags.
+                c.rust_opt = [0, 2][j % 2];
+                c.flag = [None, None, None, Some(1), None, Some(0), None, Some(2), None, Some(3)]
+                    [j % 10]
+                    .map(|i: usize| FLAGS[i].to_string());
+                c.legalize(t, info);
+                v.push(c);
+            };
         for (i, &kind) in extra::ALL.iter().enumerate() {
             let on: Vec<_> = self.targets.iter().filter(|(t, _)| kind.supported(t)).collect();
             // What the solo programs do depends on the target more than on the types.

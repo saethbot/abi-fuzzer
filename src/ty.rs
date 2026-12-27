@@ -95,7 +95,11 @@ pub enum Ty {
     Union(Agg),
     /// `#[repr(transparent)]`. C has no equivalent, so there it is spelled as the inner type. `zsts`
     /// selects one of several combinations of fields without a size.
-    Transparent { inner: Box<Ty>, zsts: u8, union: bool },
+    Transparent {
+        inner: Box<Ty>,
+        zsts: u8,
+        union: bool,
+    },
     /// Only ever appears inside an aggregate, as in C.
     Array(Box<Ty>, u16),
     /// An enum with fields. C uses the equivalent tagged union from the Rust reference.
@@ -334,9 +338,7 @@ impl Ty {
                 let lanes = *n as u32 / s.size(8);
                 Val::Fields((0..lanes).map(|_| Val::Bits(scalar_bits(*s, r))).collect())
             }
-            Ty::Complex(s) => {
-                Val::Fields((0..2).map(|_| Val::Bits(scalar_bits(*s, r))).collect())
-            }
+            Ty::Complex(s) => Val::Fields((0..2).map(|_| Val::Bits(scalar_bits(*s, r))).collect()),
             Ty::CEnum(_, n) => Val::Variant(r.below(*n as usize), vec![]),
             Ty::Struct(g) => Val::Fields(g.f.iter().map(|t| t.gen_val(r)).collect()),
             Ty::Union(g) => {

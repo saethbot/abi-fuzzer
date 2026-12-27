@@ -138,11 +138,19 @@ fn main_() -> Result<bool, String> {
             seeds.extend(fuzz::load_corpus(&corpus)?.into_iter().filter(|c| f.is_legal(c)));
             f.go(&seeds, a.seconds, a.jobs, a.seed, 300);
             f.save(&corpus, &findings)?;
-            println!("\n{:24} {:>7} {:>7} {:>9} {:>8} {:>7}", "target", "execs", "pass", "checks", "rejected", "failing");
+            println!(
+                "\n{:24} {:>7} {:>7} {:>9} {:>8} {:>7}",
+                "target", "execs", "pass", "checks", "rejected", "failing"
+            );
             for (t, y) in f.tallies() {
                 println!(
                     "{:24} {:7} {:7} {:9} {:8} {:7}{}",
-                    t.name, y.execs, y.passed, y.checks, y.rejected, y.failing,
+                    t.name,
+                    y.execs,
+                    y.passed,
+                    y.checks,
+                    y.rejected,
+                    y.failing,
                     if t.executes() { "" } else { "  (IR only)" }
                 );
             }
@@ -156,7 +164,14 @@ fn main_() -> Result<bool, String> {
             println!("\nknown disagreements (see src/known.rs):");
             for (k, y) in f.known() {
                 let ts: Vec<_> = y.targets.iter().copied().collect();
-                println!("  {:4} failed {:4} passed  {:?} {}  [{}]", y.failed, y.passed, k.side, k.id, ts.join(" "));
+                println!(
+                    "  {:4} failed {:4} passed  {:?} {}  [{}]",
+                    y.failed,
+                    y.passed,
+                    k.side,
+                    k.id,
+                    ts.join(" ")
+                );
             }
             let (clang, fs): (Vec<_>, Vec<_>) =
                 f.findings().into_iter().partition(|f| f.clang_only());
@@ -211,7 +226,11 @@ fn main_() -> Result<bool, String> {
                         Some(false) => "fails too",
                         None => "cannot be tested",
                     };
-                    println!("same signature, C to C: {}; Rust to Rust: {}", says(c.c), says(c.rust));
+                    println!(
+                        "same signature, C to C: {}; Rust to Rust: {}",
+                        says(c.c),
+                        says(c.rust)
+                    );
                 }
             }
             println!("files are in {}", dir.display());

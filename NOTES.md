@@ -38,7 +38,7 @@ including ones where they are not supported and therefore fail.
 - Entries in `known.rs` match by signature, so they can hide other problems in the same function.
   `only(...)` restricts an entry to arguments of certain types; four entries use it. When that was
   added, two disagreements on mips64 came to light. `x86-regparm` and `powerpc-sparc-complex` are
-  broad and would be next. Conversely, many entries match signatures that work (see the "passed"
+  broad. Anything that the former hides should also show up on the i686 targets without regparm. Conversely, many entries match signatures that work (see the "passed"
   column). A wrong return value is no longer blamed on entries about arguments:
   `x86-fastcall-small-struct` had hidden `vectorcall-hva` on Linux that way.
 - Nothing has been reported upstream yet. A search for existing issues on 2026-12-27 found one for
@@ -75,6 +75,8 @@ including ones where they are not supported and therefore fail.
 - `x86-fastcall-small-struct`, `x86-fastcall-i64-msvc`: which arguments use up `ecx` and `edx` depends
   on the target. rustc treats 64-bit integers like GCC and structs like MSVC, on all targets. GCC and
   clang do not agree about 64-bit integers (`x86-fastcall-i64`), so on GNU targets, rustc is right.
+- `x86-regparm`: `-Zregparm=3`, which exists for the Linux kernel, passes structs, 64-bit integers and the
+  hidden return pointer on the stack. With `-mregparm=3`, both GCC and clang use registers for them.
 - `softfloat-varargs`, `x86_64-softfloat-float-pair`: bare-metal soft-float targets.
 - `empty-struct` (including arguments on powerpc-netbsd), `empty-struct-over-aligned`,
   `x86_64-windows-empty-return` (an ICE).

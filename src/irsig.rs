@@ -197,8 +197,10 @@ impl<'a> Module<'a> {
                     {
                         m.aligns.insert((k, bits), al / 8);
                     }
-                    if let Some(Ok(al)) =
-                        spec.strip_prefix("p:").and_then(|p| p.split(':').nth(1)).map(str::parse::<u32>)
+                    if let Some(Ok(al)) = spec
+                        .strip_prefix("p:")
+                        .and_then(|p| p.split(':').nth(1))
+                        .map(str::parse::<u32>)
                     {
                         m.ptr_align = al / 8;
                     }
@@ -306,7 +308,9 @@ impl<'a> Module<'a> {
         }
         let mut out = vec![];
         match indirect {
-            Some(("byval", size)) => out.push(Slot::new(format!("byval{size}@{}", align.unwrap_or(1)))),
+            Some(("byval", size)) => {
+                out.push(Slot::new(format!("byval{size}@{}", align.unwrap_or(1))))
+            }
             // The size and alignment of `sret` describe memory, not how the pointer is passed.
             Some(_) => out.push(Slot::new("sret".into())),
             None if self.ptx_aggregate(&ty, t) => out.push(self.ptx_slot(&ty)),
@@ -607,7 +611,9 @@ fn normalize(sig: &mut Sig, t: &Target) {
         if s.ty == "ptr" && !t.rust.starts_with("amdgcn") {
             s.ty = format!("i{native}");
         }
-        let Some(bits) = s.ty.strip_prefix('i').and_then(|n| n.parse::<u32>().ok()) else { continue };
+        let Some(bits) = s.ty.strip_prefix('i').and_then(|n| n.parse::<u32>().ok()) else {
+            continue;
+        };
         // Extending a value to the size it already has does nothing.
         let reg = if t.file == "avr" { 8 } else { native };
         if bits >= reg {
@@ -635,7 +641,11 @@ fn normalize(sig: &mut Sig, t: &Target) {
             .into_iter()
             .flat_map(|s| {
                 let n = match s.ty.as_str() {
-                    "i128" if t.rust.starts_with("x86_64") || matches!(t.file, "bpf" | "mips64") => 2,
+                    "i128"
+                        if t.rust.starts_with("x86_64") || matches!(t.file, "bpf" | "mips64") =>
+                    {
+                        2
+                    }
                     "i64" | "double" if t.file == "csky" => 2,
                     "float" if t.file == "csky" => 1,
                     _ => 0,
@@ -692,15 +702,17 @@ fn normalize(sig: &mut Sig, t: &Target) {
 /// Is what the producer of these values provides enough for the consumer?
 fn provides(producer: &[Slot], consumer: &[Slot]) -> bool {
     producer.len() == consumer.len()
-        && producer.iter().zip(consumer).all(|(p, c)| {
-            p.ty == c.ty && p.inreg == c.inreg && (c.ext.is_none() || c.ext == p.ext)
-        })
+        && producer
+            .iter()
+            .zip(consumer)
+            .all(|(p, c)| p.ty == c.ty && p.inreg == c.inreg && (c.ext.is_none() || c.ext == p.ext))
 }
 
 fn compatible(caller: &Sig, callee: &Sig, variadic: bool) -> bool {
     // The caller of a variadic function passes more than the callee declares.
     let n = callee.params.len();
-    let args = if variadic && caller.params.len() > n { &caller.params[..n] } else { &caller.params };
+    let args =
+        if variadic && caller.params.len() > n { &caller.params[..n] } else { &caller.params };
     caller.cc == callee.cc && provides(args, &callee.params) && provides(&callee.ret, &caller.ret)
 }
 

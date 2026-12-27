@@ -5,7 +5,16 @@
 
 /// Calling conventions that exist on both sides.
 #[derive(
-    Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Debug,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize
 )]
 pub enum Conv {
     C,
@@ -108,7 +117,12 @@ use Conv::*;
 use Link::*;
 use Run::{IrOnly, Native, Qemu};
 
-const fn t(name: &'static str, rust: &'static str, clang: &'static str, file: &'static str) -> Target {
+const fn t(
+    name: &'static str,
+    rust: &'static str,
+    clang: &'static str,
+    file: &'static str,
+) -> Target {
     Target {
         name,
         rust,
@@ -265,12 +279,22 @@ pub const TARGETS: &[Target] = &[
     Target {
         vec: &[8, 16],
         run: Qemu("aarch64_be", &["-cpu", "max"]),
-        ..t("aarch64_be-linux", "aarch64_be-unknown-linux-gnu", "aarch64_be-unknown-linux-gnu", "aarch64")
+        ..t(
+            "aarch64_be-linux",
+            "aarch64_be-unknown-linux-gnu",
+            "aarch64_be-unknown-linux-gnu",
+            "aarch64",
+        )
     },
     Target {
         cflags: &["-mgeneral-regs-only", "-mabi=aapcs-soft", "-mstrict-align"],
         run: Qemu("aarch64", &["-cpu", "max"]),
-        ..t("aarch64-softfloat", "aarch64-unknown-none-softfloat", "aarch64-unknown-none-elf", "aarch64")
+        ..t(
+            "aarch64-softfloat",
+            "aarch64-unknown-none-softfloat",
+            "aarch64-unknown-none-elf",
+            "aarch64",
+        )
     },
     Target {
         convs: &[C, C, C, Swift],
@@ -304,7 +328,12 @@ pub const TARGETS: &[Target] = &[
         rflags: &["-Ctarget-feature=+neon"],
         cflags: &["-mfpu=neon", "-marm"],
         run: Qemu("arm", &["-cpu", "max"]),
-        ..t("armv7-linux-hf", "armv7-unknown-linux-gnueabihf", "armv7-unknown-linux-gnueabihf", "arm")
+        ..t(
+            "armv7-linux-hf",
+            "armv7-unknown-linux-gnueabihf",
+            "armv7-unknown-linux-gnueabihf",
+            "arm",
+        )
     },
     Target {
         convs: ARM,
@@ -363,7 +392,12 @@ pub const TARGETS: &[Target] = &[
         ptr: 4,
         cflags: &["-march=rv32imafc", "-mabi=ilp32f"],
         run: Qemu("riscv32", &["-cpu", "max"]),
-        ..t("riscv32imafc-none", "riscv32imafc-unknown-none-elf", "riscv32-unknown-none-elf", "riscv")
+        ..t(
+            "riscv32imafc-none",
+            "riscv32imafc-unknown-none-elf",
+            "riscv32-unknown-none-elf",
+            "riscv",
+        )
     },
     Target {
         ptr: 4,
@@ -382,25 +416,45 @@ pub const TARGETS: &[Target] = &[
         vec: &[16],
         cflags: &["-mlsx"],
         run: Qemu("loongarch64", &["-cpu", "max"]),
-        ..t("loongarch64-linux", "loongarch64-unknown-linux-gnu", "loongarch64-unknown-linux-gnu", "loongarch")
+        ..t(
+            "loongarch64-linux",
+            "loongarch64-unknown-linux-gnu",
+            "loongarch64-unknown-linux-gnu",
+            "loongarch",
+        )
     },
     Target {
         vec: &[16, 32],
         rflags: &["-Ctarget-feature=+lasx"],
         cflags: &["-mlasx"],
         run: Qemu("loongarch64", &["-cpu", "max"]),
-        ..t("loongarch64-linux-lasx", "loongarch64-unknown-linux-gnu", "loongarch64-unknown-linux-gnu", "loongarch")
+        ..t(
+            "loongarch64-linux-lasx",
+            "loongarch64-unknown-linux-gnu",
+            "loongarch64-unknown-linux-gnu",
+            "loongarch",
+        )
     },
     Target {
         cflags: &["-mabi=lp64s", "-msoft-float", "-mno-lsx"],
         run: Qemu("loongarch64", &["-cpu", "max"]),
-        ..t("loongarch64-softfloat", "loongarch64-unknown-none-softfloat", "loongarch64-unknown-none-elf", "loongarch")
+        ..t(
+            "loongarch64-softfloat",
+            "loongarch64-unknown-none-softfloat",
+            "loongarch64-unknown-none-elf",
+            "loongarch",
+        )
     },
     Target {
         ptr: 4,
         link: None,
         cflags: &["-mabi=ilp32d"],
-        ..t("loongarch32-none", "loongarch32-unknown-none", "loongarch32-unknown-none-elf", "loongarch")
+        ..t(
+            "loongarch32-none",
+            "loongarch32-unknown-none",
+            "loongarch32-unknown-none-elf",
+            "loongarch",
+        )
     },
     // ---- powerpc ----
     Target {
@@ -418,7 +472,12 @@ pub const TARGETS: &[Target] = &[
         ptr: 4,
         cflags: &["-mspe"],
         run: Qemu("ppc", &["-cpu", "e500v2"]),
-        ..t("powerpc-linux-spe", "powerpc-unknown-linux-gnuspe", "powerpc-unknown-linux-gnu", "powerpc")
+        ..t(
+            "powerpc-linux-spe",
+            "powerpc-unknown-linux-gnuspe",
+            "powerpc-unknown-linux-gnu",
+            "powerpc",
+        )
     },
     Target {
         vec: &[16],
@@ -426,19 +485,34 @@ pub const TARGETS: &[Target] = &[
         cflags: &["-maltivec", "-mabi=elfv1"],
         link: Bfd("elf64ppc"),
         run: Qemu("ppc64", &["-cpu", "power9"]),
-        ..t("powerpc64-linux-v1", "powerpc64-unknown-linux-gnu", "powerpc64-unknown-linux-gnu", "powerpc64")
+        ..t(
+            "powerpc64-linux-v1",
+            "powerpc64-unknown-linux-gnu",
+            "powerpc64-unknown-linux-gnu",
+            "powerpc64",
+        )
     },
     Target {
         vec: &[16],
         rflags: &["-Ctarget-feature=+altivec"],
         cflags: &["-maltivec", "-mabi=elfv2"],
         run: Qemu("ppc64", &["-cpu", "power9"]),
-        ..t("powerpc64-musl-v2", "powerpc64-unknown-linux-musl", "powerpc64-unknown-linux-musl", "powerpc64")
+        ..t(
+            "powerpc64-musl-v2",
+            "powerpc64-unknown-linux-musl",
+            "powerpc64-unknown-linux-musl",
+            "powerpc64",
+        )
     },
     Target {
         vec: &[16],
         run: Qemu("ppc64le", &["-cpu", "power9"]),
-        ..t("powerpc64le-linux", "powerpc64le-unknown-linux-gnu", "powerpc64le-unknown-linux-gnu", "powerpc64")
+        ..t(
+            "powerpc64le-linux",
+            "powerpc64le-unknown-linux-gnu",
+            "powerpc64le-unknown-linux-gnu",
+            "powerpc64",
+        )
     },
     Target {
         link: None,
@@ -475,11 +549,21 @@ pub const TARGETS: &[Target] = &[
     },
     Target {
         run: Qemu("mips64", &["-cpu", "MIPS64R2-generic"]),
-        ..t("mips64-linux", "mips64-unknown-linux-gnuabi64", "mips64-unknown-linux-gnuabi64", "mips64")
+        ..t(
+            "mips64-linux",
+            "mips64-unknown-linux-gnuabi64",
+            "mips64-unknown-linux-gnuabi64",
+            "mips64",
+        )
     },
     Target {
         run: Qemu("mips64el", &["-cpu", "MIPS64R2-generic"]),
-        ..t("mips64el-linux", "mips64el-unknown-linux-gnuabi64", "mips64el-unknown-linux-gnuabi64", "mips64")
+        ..t(
+            "mips64el-linux",
+            "mips64el-unknown-linux-gnuabi64",
+            "mips64el-unknown-linux-gnuabi64",
+            "mips64",
+        )
     },
     // ---- sparc ----
     Target {

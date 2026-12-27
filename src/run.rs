@@ -10,11 +10,10 @@ use crate::case::Case;
 use crate::cov::{Global, Trace};
 use crate::emit::{self, Check, Mode, Program};
 use crate::extra::Expect;
-use crate::image;
-use crate::irsig;
 use crate::prepare::Info;
 use crate::target::{Link, Run, Target};
 use crate::tools::{Output, Tools, run as exec};
+use crate::{image, irsig};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Kind {
@@ -34,7 +33,10 @@ pub enum Kind {
     /// The test program died or hung before finishing.
     Crash(String, Vec<Fail>),
     /// The program finished but performed the wrong number of checks.
-    Incomplete { got: usize, want: usize },
+    Incomplete {
+        got: usize,
+        want: usize,
+    },
     /// The LLVM signatures differ (targets that cannot be executed).
     Signature(Vec<Fail>),
     /// rustc accepted something it should have rejected, or the other way around.
@@ -169,7 +171,9 @@ fn rustc_failure(o: &Output) -> Kind {
             .by_ref()
             .find(|l| l.contains("panicked at") || l.contains("LLVM ERROR"))
             .map(|l| format!("{l} {}", it.next().unwrap_or("")))
-            .or_else(|| e.lines().find(|l| l.contains("internal compiler error")).map(str::to_string))
+            .or_else(|| {
+                e.lines().find(|l| l.contains("internal compiler error")).map(str::to_string)
+            })
             .unwrap_or_else(|| format!("killed by signal {:?}", o.signal));
         // Thread ids are not stable.
         let msg = match (msg.find("' ("), msg.find(") panicked")) {
@@ -227,7 +231,13 @@ fn compile_objects(tools: &Tools, t: &Target, case: &Case, dir: &Path) -> Option
 }
 
 /// Used by `prepare` to find out what a target supports.
-pub fn compile_only(tools: &Tools, t: &Target, info: &Info, case: &Case, dir: &Path) -> Option<Kind> {
+pub fn compile_only(
+    tools: &Tools,
+    t: &Target,
+    info: &Info,
+    case: &Case,
+    dir: &Path,
+) -> Option<Kind> {
     let p = emit::emit(case, t, info, Mode::Cross);
     write_sources(&p, dir);
     if t.executes() {
@@ -251,8 +261,16 @@ fn compile_ir(
     }
     let mut c = Command::new(&tools.clang);
     clang_args(&mut c, tools, t);
-    c.current_dir(dir)
-        .args(["-O1", "-Xclang", "-disable-llvm-passes", "-S", "-emit-llvm", "t.c", "-o", "c.ll"]);
+    c.current_dir(dir).args([
+        "-O1",
+        "-Xclang",
+        "-disable-llvm-passes",
+        "-S",
+        "-emit-llvm",
+        "t.c",
+        "-o",
+        "c.ll",
+    ]);
     let o = exec(&mut c, dir, "clang", COMPILE_TIMEOUT);
     if !o.ok() {
         return Err(clang_failure(&o));
@@ -288,7 +306,8 @@ fn link(tools: &Tools, t: &Target, dir: &Path) -> Option<Kind> {
                 .args(["/entry:_start", "/subsystem:console", "/nodefaultlib", "/base:0x10000000"])
                 .args(["/largeaddressaware", "/safeseh:no", "/opt:ref"])
                 .args(["/out:t.pe", "r.o", "c.o"])
-                .arg(&rt).arg(&builtins);
+                .arg(&rt)
+                .arg(&builtins);
             if machine != "arm64" {
                 // Not allowed for arm64, and only a matter of file size: the image is always
                 // mapped at its preferred base, so relocations are never applied.
@@ -298,12 +317,14 @@ fn link(tools: &Tools, t: &Target, dir: &Path) -> Option<Kind> {
         }
         Link::MachO(arch) => {
             let mut c = lld("darwin");
-            let (os, v) = if t.name.contains("watchos") { ("watchos", "8.0") } else { ("macos", "11.0") };
+            let (os, v) =
+                if t.name.contains("watchos") { ("watchos", "8.0") } else { ("macos", "11.0") };
             c.args(["-arch", arch, "-platform_version", os, v, v, "-e", "_start"])
                 // Linux does not allow mappings at the low addresses that 32-bit watchOS uses.
                 .args(["-pagezero_size", if t.ptr == 4 { "0x10000000" } else { "0x100000000" }])
                 .args(["-no_fixup_chains", "-dead_strip", "-o", "t.macho", "r.o", "c.o"])
-                .arg(&rt).arg(&builtins);
+                .arg(&rt)
+                .arg(&builtins);
             c
         }
         Link::Wasm => {
@@ -311,7 +332,9 @@ fn link(tools: &Tools, t: &Target, dir: &Path) -> Option<Kind> {
             if t.ptr == 8 {
                 c.arg("-mwasm64");
             }
-            c.args(["--no-entry", "--export=run", "-o", "t.exe", "r.o", "c.o"]).arg(&rt).arg(&builtins);
+            c.args(["--no-entry", "--export=run", "-o", "t.exe", "r.o", "c.o"])
+                .arg(&rt)
+                .arg(&builtins);
             c
         }
         Link::None => return None,
