@@ -1,0 +1,1019 @@
+//! Disagreements that have been looked at, and why they happen.
+//!
+//! Without this table the same few bugs would be rediscovered for ever, and would hide others: a
+//! program that crashes because of one argument says nothing about the next one. Each entry has a
+//! predicate for the signatures it affects. It is used to
+//!
+//! * attribute failures, so that only unexplained ones are reported as new,
+//! * steer generation away from known-bad signatures most of the time (not always: they still have
+//!   to be generated to notice when they stop failing),
+//! * notice when an entry no longer reproduces and should be removed.
+//!
+//! Predicates should be as narrow as is practical. Anything they cover is effectively untested.
+
+use crate::case::{Case, Func};
+use crate::extra::X;
+use crate::run::Kind;
+use crate::target::{Conv, Target};
+use crate::ty::{ERepr, Sc, Ty};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord)]
+pub enum Side {
+    /// rustc does not implement the ABI that the platform (and clang) uses.
+    Rustc,
+    /// rustc deviates from this version of clang on purpose, according to a comment in its source.
+    Deliberate,
+    /// Clang or LLVM is at fault.
+    Llvm,
+    /// No specification says who is right, or the feature is not meant for this.
+    Unspecified,
+}
+
+pub struct Known {
+    pub id: &'static str,
+    pub side: Side,
+    pub why: &'static str,
+    pub func: fn(&Target, &Func) -> bool,
+    pub extra: fn(&Target, X) -> bool,
+    pub symptom: Symptom,
+}
+
+/// How the problem shows. Without this, a new compiler crash could be blamed on an argument that is
+/// known to be passed wrongly, just because one happens to be in the same program.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Symptom {
+    /// Values arrive wrong, or the program goes off the rails because of it.
+    Values,
+    /// Size or alignment differ.
+    Layout,
+    /// Both of the above.
+    LayoutOrValues,
+    /// rustc crashes with a message that contains this. (It may also have the first symptom.)
+    Ice(&'static str),
+    /// Either compiler is killed by a signal.
+    Crash,
+    /// The linker cannot find a symbol, because the two sides decorate its name differently.
+    Symbol,
+}
+
+impl Symptom {
+    fn matches(self, k: &Kind) -> bool {
+        match (self, k) {
+            (Symptom::Ice(m), Kind::RustIce(e)) => e.contains(m),
+            (Symptom::Crash, Kind::RustIce(e)) => e.contains("killed by signal"),
+            (Symptom::Crash, Kind::ClangCrash(_)) => true,
+            (Symptom::Symbol, Kind::LinkError(e)) => e.contains("undefined symbol"),
+            (_, Kind::RustIce(_) | Kind::LinkError(_) | Kind::Unexpected(_)) => false,
+            (_, Kind::ClangCrash(_)) => false,
+            (Symptom::Ice(_) | Symptom::Crash | Symptom::Symbol, _) => false,
+            (Symptom::Layout, k) => k.class() == "layout",
+            (Symptom::LayoutOrValues, _) => true,
+            (_, k) => k.class() != "layout",
+        }
+    }
+}
+
+const fn known(
+    id: &'static str,
+    side: Side,
+    why: &'static str,
+    func: fn(&Target, &Func) -> bool,
+) -> Known {
+    Known { id, side, why, func, extra: |_, _| false, symptom: Symptom::Values }
+}
+
+const fn symptom(symptom: Symptom, k: Known) -> Known {
+    Known { symptom, ..k }
+}
+
+const fn known_extra(
+    id: &'static str,
+    side: Side,
+    why: &'static str,
+    symptom: Symptom,
+    extra: fn(&Target, X) -> bool,
+) -> Known {
+    Known { id, side, why, func: |_, _| false, extra, symptom }
+}
+
+/// Passed as an aggregate, or as if it were one.
+fn aggregate_like(t: &Ty) -> bool {
+    t.is_agg() || matches!(t.peel(), Ty::Complex(_))
+}
+
+// ---- helpers ------------------------------------------------------------------------------------
+
+fn x86_32(t: &Target) -> bool {
+    t.is_x86() && t.ptr == 4
+}
+
+fn regparm(t: &Target) -> bool {
+    t.rflags.iter().any(|f| f.starts_with("-Zregparm"))
+}
+
+fn is_ptr(s: Sc) -> bool {
+    matches!(s, Sc::Ptr | Sc::OptRef | Sc::OptFn)
+}
+
+/// The scalars that a struct consists of, or `None` if it is not just nested structs and arrays.
+fn scalars(t: &Ty) -> Option<Vec<Sc>> {
+    match t.peel() {
+        Ty::S(s) => Some(vec![*s]),
+        Ty::Complex(s) => Some(vec![*s, *s]),
+        Ty::CEnum(r, _) => Some(vec![erepr(*r)]),
+        Ty::Struct(g) => {
+            g.f.iter().map(scalars).collect::<Option<Vec<_>>>().map(|v| v.concat())
+        }
+        Ty::Array(t, n) => scalars(t).map(|v| v.repeat(*n as usize)),
+        _ => None,
+    }
+}
+
+fn erepr(r: ERepr) -> Sc {
+    match r {
+        ERepr::U8 => Sc::U8,
+        ERepr::I16 => Sc::I16,
+        ERepr::C | ERepr::U32 => Sc::U32,
+        ERepr::I64 => Sc::I64,
+    }
+}
+
+/// The scalar type of an argument that is not an aggregate.
+fn scalar(t: &Ty) -> Option<Sc> {
+    // An enum without any fields is just its tag.
+    if let Ty::Data(r, vs) = t.peel()
+        && vs.iter().all(|v| v.is_empty())
+    {
+        return Some(erepr(*r));
+    }
+    if t.is_agg() || matches!(t.peel(), Ty::Complex(_) | Ty::Array(..)) {
+        return None;
+    }
+    scalars(t).and_then(|v| v.first().copied())
+}
+
+fn narrow(t: &Ty, below: u32) -> bool {
+    scalar(t).is_some_and(|s| {
+        (s.is_int() || matches!(s, Sc::Bool | Sc::NonZero)) && s.size(8) < below
+    })
+}
+
+fn all(f: &Func) -> impl Iterator<Item = &Ty> {
+    f.params.iter().chain(&f.ret).chain(f.va.iter().flatten())
+}
+
+fn empty(t: &Ty) -> bool {
+    t.is_agg() && t.layout(8).0 == 0
+        || matches!(t.peel(), Ty::Struct(g) | Ty::Union(g) if g.f.iter().all(|f| f.layout(8).0 == 0))
+}
+
+fn complex(t: &Ty, pred: fn(Sc) -> bool) -> bool {
+    matches!(t.peel(), Ty::Complex(s) if pred(*s))
+}
+
+fn has(t: &Ty, s: &[Sc]) -> bool {
+    t.any(&|t| matches!(t, Ty::S(x) | Ty::Complex(x) | Ty::Vector(x, _) if s.contains(x)))
+}
+
+fn has_vector(t: &Ty) -> bool {
+    t.any(&|t| matches!(t, Ty::Vector(..)))
+}
+
+fn collect_vectors(t: &Ty, out: &mut Vec<Sc>) {
+    match t.peel() {
+        Ty::Vector(s, _) => out.push(*s),
+        Ty::Struct(g) | Ty::Union(g) => g.f.iter().for_each(|t| collect_vectors(t, out)),
+        Ty::Array(t, _) => collect_vectors(t, out),
+        Ty::Data(_, vs) => vs.iter().flatten().for_each(|t| collect_vectors(t, out)),
+        _ => {}
+    }
+}
+
+/// Do the arguments use more than `n` pointer-sized registers?
+fn spills(t: &Target, f: &Func, n: u32) -> bool {
+    let used: u32 = f
+        .params
+        .iter()
+        .chain(f.va.iter().flatten())
+        .chain(f.ret.iter().filter(|r| r.layout(t.ptr).0 > 2 * t.ptr))
+        .map(|p| {
+            let words = p.layout(t.ptr).0.div_ceil(t.ptr);
+            // Large values are passed by reference; doubleword-aligned ones may skip a register.
+            if words > 2 { 1 } else if words == 2 { 3 } else { 1 }
+        })
+        .sum();
+    used > n
+}
+
+// ---- the table ----------------------------------------------------------------------------------
+
+use Side::*;
+
+pub const KNOWN: &[Known] = &[
+    // ---- rustc: affects stable `extern "C"` (or another stable ABI string) ----
+    known(
+        "mixed-vector-aggregate",
+        Rustc,
+        "a struct of same-sized vectors with different element types, such as `float32x4_t` and \
+         `uint32x4_t`, is a homogeneous vector aggregate and passed in vector registers. rustc does \
+         not recognise it, because `HomogeneousAggregate::merge` compares whole `Reg`s, including \
+         `hint_vector_elem`, which is documented to be an optimisation hint",
+        |t, f| {
+            matches!(t.file, "aarch64" | "arm" | "powerpc64" | "s390x")
+                && all(f).any(|t| {
+                    let mut elems = vec![];
+                    collect_vectors(t, &mut elems);
+                    elems.sort();
+                    elems.dedup();
+                    elems.len() > 1
+                })
+        },
+    ),
+    known(
+        "aarch64_be-vector-return",
+        Rustc,
+        "short vectors are returned as if by `LDR`, i.e. with their lanes reversed, but LLVM does not \
+         do that for arrays of vectors, which is how rustc returns structs that contain them",
+        |t, f| {
+            t.name == "aarch64_be-linux"
+                && f.ret.as_ref().is_some_and(|t| t.is_agg() && has_vector(t))
+        },
+    ),
+    known(
+        "s390x-transparent-vector",
+        Rustc,
+        "a `repr(transparent)` wrapper with a marker field around a struct with a vector is not passed \
+         like the struct, because `is_single_vector_element` insists on there being only one field",
+        |t, f| {
+            let hit = |t: &Ty| matches!(t, Ty::Transparent { inner, zsts: 1.., .. } if has_vector(inner));
+            t.file == "s390x" && f.params.iter().any(|t| t.any(&hit))
+        },
+    ),
+    known(
+        "wasm-vector-struct",
+        Rustc,
+        "a struct that only contains a `v128` is passed and returned like the `v128` itself, but \
+         `singleton_scalar` only looks for scalars, so rustc passes it in memory",
+        |t, f| t.file == "wasm" && all(f).any(|t| t.is_agg() && has_vector(t)),
+    ),
+    known(
+        "riscv-loongarch-float-pointer-pair",
+        Rustc,
+        "`struct { float; void *; }` is passed in one FP and one integer register by rustc, but \
+         the hardware floating-point ABI only does that for integers: clang (and the psABI text, \
+         which says \"integer\") passes structs that contain pointers in integer registers. See \
+         `should_use_fp_conv_helper`, which treats `Primitive::Pointer` like `Primitive::Int`",
+        |t, f| {
+            matches!(t.file, "riscv" | "loongarch")
+                && all(f).any(|t| {
+                    scalars(t).is_some_and(|v| {
+                        v.len() == 2
+                            && v.iter().any(|s| is_ptr(*s))
+                            && v.iter().any(|s| s.is_float())
+                    })
+                })
+        },
+    ),
+    known(
+        "riscv-loongarch-stack-extension",
+        Rustc,
+        "integers narrower than XLEN must be sign- or zero-extended when passed on the stack too, \
+         but `classify_arg` only extends while argument registers are left",
+        |t, f| {
+            let regs = if t.rust.starts_with("riscv32e") { 6 } else { 8 };
+            matches!(t.file, "riscv" | "loongarch")
+                && f.params.iter().any(|p| narrow(p, t.ptr))
+                && spills(t, f, regs)
+        },
+    ),
+    known(
+        "mips64-missing-extension",
+        Rustc,
+        "`classify_arg` marks narrow integer arguments for extension and then replaces the whole \
+         `PassMode` through `cast_to_and_pad_i32`, which loses the mark. N64 requires them to be \
+         extended to 64 bits",
+        |t, f| t.file == "mips64" && f.params.iter().any(|p| narrow(p, 8)),
+    ),
+    known(
+        "x86-fastcall-i64",
+        Rustc,
+        "a 64-bit integer does not use up `ecx`/`edx` in fastcall and vectorcall (only arguments \
+         of at most 32 bits do), but `fill_inregs` deducts two registers for it",
+        |t, f| {
+            x86_32(t)
+                && matches!(f.conv, Conv::Fastcall | Conv::Vectorcall)
+                && f.params.iter().any(|p| {
+                    scalar(p).is_some_and(|s| matches!(s, Sc::I64 | Sc::U64 | Sc::I128 | Sc::U128))
+                })
+        },
+    ),
+    known(
+        "x86-fastcall-small-struct",
+        Rustc,
+        "clang lets a small struct use up a register in fastcall and vectorcall even though it is \
+         passed on the stack, so later integers land in different registers",
+        |t, f| {
+            x86_32(t)
+                && matches!(f.conv, Conv::Fastcall | Conv::Vectorcall)
+                && f.params.iter().any(|p| p.is_agg() || matches!(p.peel(), Ty::Complex(_)))
+        },
+    ),
+    known(
+        "softfloat-varargs",
+        Rustc,
+        "`va_arg` for floats reads from the floating-point save area, which does not exist on \
+         soft-float targets: the values are in the integer save area",
+        |t, f| {
+            matches!(t.name, "aarch64-softfloat" | "s390x-softfloat")
+                && f.va.iter().flatten().any(|t| has(t, &[Sc::F32, Sc::F64, Sc::F128]))
+        },
+    ),
+    known(
+        "x86_64-softfloat-float-pair",
+        Rustc,
+        "two `f32`s that share an eightbyte are cast to one `double`, while clang uses \
+         `<2 x float>`. Both end up in one SSE register normally, but without SSE the first takes \
+         one integer register and the second takes two",
+        |t, f| {
+            t.name == "x86_64-softfloat"
+                && all(f).any(|t| {
+                    (t.is_agg() || matches!(t.peel(), Ty::Complex(_)))
+                        && has(t, &[Sc::F32, Sc::F16, Sc::Bf16])
+                })
+        },
+    ),
+    known(
+        "empty-struct",
+        Rustc,
+        "GNU C allows empty structs. As return values, most C ABIs return them like any other \
+         struct, through a hidden pointer, but rustc ignores them. (On 32-bit SPARC, the callee then \
+         skips an instruction in the caller.) As arguments, rustc handles them on most targets that \
+         need it, but not on m68k, bare-metal s390x, or (if over-aligned) sparc64",
+        |t, f| {
+            f.ret.as_ref().is_some_and(empty)
+                || matches!(t.name, "m68k-linux" | "s390x-softfloat" | "sparc64-linux")
+                    && f.params.iter().chain(f.va.iter().flatten()).any(empty)
+        },
+    ),
+    known(
+        "empty-struct-over-aligned",
+        Rustc,
+        "an over-aligned empty struct occupies no space on 64-bit PowerPC, but whatever comes after \
+         it is aligned like it, which can skip a register. rustc ignores it. (It does take care of \
+         this on mips64.)",
+        |t, f| {
+            t.file == "powerpc64"
+                && f.params.iter().chain(f.va.iter().flatten()).any(|t| empty(t) && t.layout(8).1 > 8)
+        },
+    ),
+    known(
+        "powerpc-small-struct-return",
+        Rustc,
+        "structs of up to 8 bytes are returned in registers on all 32-bit PowerPC ELF targets other \
+         than Linux, such as the BSDs. rustc always returns them through a pointer",
+        |t, f| t.name == "powerpc-netbsd" && f.ret.as_ref().is_some_and(|t| t.is_agg()),
+    ),
+    known(
+        "x86-darwin-vector-alignment",
+        Rustc,
+        "the stack alignment of aggregates that contain vectors: rustc does not look for vectors \
+         inside enums and compares the alignment with `< 4` where clang has `<= 4`",
+        |t, f| t.name == "i686-darwin" && f.params.iter().any(|t| t.is_agg() && has_vector(t)),
+    ),
+    known(
+        "powerpc64-elfv1-union",
+        Rustc,
+        "a union with a single float or vector field: clang (and GCC, which goes by the machine \
+         mode) passes it like the field, rustc in integer registers",
+        |t, f| {
+            t.name == "powerpc64-linux-v1"
+                && all(f).any(|t| t.any(&|t| matches!(t, Ty::Union(g) if g.f.iter().any(|f| {
+                    has_vector(f) || has(f, &[Sc::F16, Sc::F32, Sc::F64, Sc::F128, Sc::PpcF128])
+                }))))
+        },
+    ),
+    known(
+        "arm64_32-stack-slots",
+        Rustc,
+        "pointers are 32 bits wide on arm64_32, and so are stack slots for small structs, complex \
+         numbers and variadic arguments. rustc uses 64 bits for all of them",
+        |t, f| {
+            let slots: u32 = f.params.iter().map(|p| p.layout(4).0.div_ceil(8)).sum();
+            t.name == "arm64_32-watchos"
+                && (f.va.is_some() || f.params.iter().any(aggregate_like) && slots > 8)
+        },
+    ),
+    known(
+        "arm64ec-variadic",
+        Rustc,
+        "variadic functions use the x64 rules on arm64ec (aggregates that are not 1, 2, 4 or 8 \
+         bytes large by reference, `bool` extended), but rustc applies the arm64 ones",
+        |t, f| t.name == "arm64ec-windows" && f.va.is_some(),
+    ),
+    known(
+        "s390x-vector-union",
+        Rustc,
+        "a union with a single vector field: rustc passes it in a vector register, but the rule \
+         about looking through single-element aggregates is for structs only",
+        |t, f| t.file == "s390x" && all(f).any(|t| t.any(&|t| matches!(t, Ty::Union(_)) && has_vector(t))),
+    ),
+    known(
+        "xtensa-stack-extension",
+        Rustc,
+        "arguments of less than 4 bytes that do not fit in registers are passed as `byval` of their \
+         own size, so nothing extends them to fill the stack slot",
+        |t, f| t.file == "xtensa" && f.params.iter().any(|p| narrow(p, 4)) && spills(t, f, 5),
+    ),
+    known(
+        "zero-size-member",
+        Unspecified,
+        "a struct with a member of type `[T; 0]` or `struct {}`, which are GNU extensions in C: clang \
+         does not treat it as a homogeneous aggregate, or as a wrapper around a vector",
+        |t, f| {
+            let zero = |t: &Ty| matches!(t, Ty::Array(_, 0));
+            let wide = |t: &Ty| matches!(t, Ty::Vector(_, 32..));
+            (matches!(t.file, "arm" | "aarch64" | "x86_64" | "powerpc64")
+                && all(f).any(|t| t.is_agg() && t.any(&zero)))
+                || (t.file == "x86_64" && all(f).any(|t| t.any(&empty) && t.any(&wide)))
+        },
+    ),
+    known(
+        "aarch64-windows-variadic-vector",
+        Rustc,
+        "short vectors go in integer registers in variadic calls on Windows. Clang converts them, \
+         rustc leaves it to LLVM, which does not",
+        |t, f| t.name == "aarch64-windows" && f.va.iter().flatten().any(has_vector),
+    ),
+    // ---- rustc: affects unstable features ----
+    known(
+        "vectorcall-hva",
+        Rustc,
+        "homogeneous vector aggregates are not implemented for vectorcall",
+        |t, f| {
+            f.conv == Conv::Vectorcall
+                && t.rust.contains("windows")
+                && all(f).any(|p| {
+                    (p.is_agg() || matches!(p.peel(), Ty::Complex(_)))
+                        && (has_vector(p) || p.any(&|t| {
+                            matches!(t, Ty::S(s) | Ty::Complex(s) if s.is_float())
+                        }))
+                })
+        },
+    ),
+    known(
+        "x86-regparm",
+        Rustc,
+        "`-Zregparm` only handles integers of up to 32 bits. Clang also uses registers for small \
+         structs, 64-bit integers, half-precision floats and the hidden return pointer, and gives \
+         up on registers after an argument that does not fit",
+        |t, f| {
+            regparm(t)
+                && all(f).any(|p| {
+                    p.is_agg()
+                        || !matches!(p.peel(), Ty::S(_) | Ty::CEnum(..))
+                        || scalar(p).is_none_or(|s| {
+                            s.size(4) > 4 && !matches!(s, Sc::F64)
+                                || matches!(s, Sc::F16 | Sc::Bf16)
+                        })
+                })
+        },
+    ),
+    known(
+        "x86-inreg-f128",
+        Rustc,
+        "clang marks `f128` arguments of vectorcall functions `inreg`, rustc does not, and LLVM \
+         puts them in different places depending on that",
+        |t, f| {
+            x86_32(t)
+                && f.conv == Conv::Vectorcall
+                && f.params.iter().any(|p| has(p, &[Sc::F128]))
+        },
+    ),
+    known(
+        "swift-lowering",
+        Rustc,
+        "`extern \"Swift\"` uses the C rules for aggregates and for extending small integers, \
+         but swiftcc has its own",
+        |_, f| {
+            f.conv == Conv::Swift
+                && all(f).any(|p| p.is_agg() || matches!(p.peel(), Ty::Complex(_)) || narrow(p, 4))
+        },
+    ),
+    known(
+        "vectorcall-vector-overflow",
+        Rustc,
+        "32-bit vectorcall passes vectors by pointer once `xmm0` to `xmm5` are used up, but rustc \
+         leaves them to LLVM, which puts them on the stack",
+        |t, f| {
+            let sse = |t: &Ty| !matches!(scalar(t), Some(s) if !s.is_float());
+            x86_32(t)
+                && f.conv == Conv::Vectorcall
+                && f.params.iter().filter(|p| sse(p)).count() > 6
+                && f.params.iter().any(has_vector)
+        },
+    ),
+    known(
+        "vectorcall-x86_64-sysv",
+        Unspecified,
+        "vectorcall is a Windows convention. On other systems clang combines its registers with \
+         the System V classification, whereas rustc uses the Windows rules",
+        |t, f| {
+            f.conv == Conv::Vectorcall
+                && t.rust.starts_with("x86_64")
+                && !t.rust.contains("windows")
+                && all(f).any(|p| p.layout(8).0 > 8 || p.is_agg() || scalar(p).is_none())
+        },
+    ),
+    // ---- on purpose ----
+    known(
+        "sparc64-complex-small-int",
+        Deliberate,
+        "`Complex<i8>` and `Complex<i16>`: rustc follows GCC and clang 24, see `classify_arg`",
+        |t, f| t.file == "sparc64" && all(f).any(|t| complex(t, |s| s.size(8) <= 2)),
+    ),
+    known(
+        "powerpc-sparc-complex",
+        Deliberate,
+        "32-bit PowerPC and SPARC: rustc follows GCC for complex numbers, see \
+         `complex_cast_target`; clang treats them as structs",
+        |t, f| {
+            matches!(t.file, "powerpc" | "sparc") && all(f).any(|t| complex(t, |_| true))
+        },
+    ),
+    known(
+        "x86-complex-f128",
+        Deliberate,
+        "`Complex<f128>` is aligned to 16 bytes on the stack like in GCC, see `classify_arg`",
+        |t, f| {
+            let va = f.va.iter().flatten();
+            x86_32(t) && f.params.iter().chain(va).any(|p| complex(p, |s| s == Sc::F128))
+        },
+    ),
+    known(
+        "mips64-complex-float-slots",
+        Deliberate,
+        "both halves of a `Complex<f32>` claim an argument slot, see `classify_arg`; clang counts \
+         only one for the arguments that follow",
+        |t, f| t.file == "mips64" && f.params.iter().any(|p| complex(p, |s| s == Sc::F32)),
+    ),
+    known(
+        "mips-complex-int-return",
+        Unspecified,
+        "complex integers are returned in one register by rustc and in two by clang",
+        |t, f| {
+            matches!(t.file, "mips" | "mips64")
+                && f.ret.as_ref().is_some_and(|t| complex(t, |s| s.size(8) <= 4))
+        },
+    ),
+    // ---- unclear ----
+    known(
+        "sparc64-float-union",
+        Unspecified,
+        "a union with a single float field, or an enum, which is a union in C: clang looks through \
+         it and uses an FP register, rustc passes all unions in integer registers",
+        |t, f| {
+            let float = |t: &Ty| has(t, &[Sc::F16, Sc::F32, Sc::F64, Sc::F128]);
+            let hit = |t: &Ty| match t {
+                Ty::Union(g) => g.f.iter().any(float),
+                Ty::Data(_, vs) => vs.iter().flatten().any(float),
+                _ => false,
+            };
+            t.file == "sparc64" && all(f).any(|t| t.any(&hit))
+        },
+    ),
+    known(
+        "x86_64-darwin-x87-union",
+        Unspecified,
+        "a union of `long double` and something else: Apple's ABI predates a psABI clarification \
+         and does not move it to memory",
+        |t, f| t.name == "x86_64-darwin" && all(f).any(|t| t.is_agg() && has(t, &[Sc::F80])),
+    ),
+    known(
+        "vector-of-128-bit-elements",
+        Unspecified,
+        "vectors whose elements are 128 bits wide: LLVM splits these into scalars. rustc and clang \
+         avoid that by passing a different vector type in different situations. No vendor-defined \
+         vector type looks like this",
+        |_, f| {
+            all(f).any(|t| t.any(&|t| matches!(t, Ty::Vector(Sc::I128 | Sc::F128, _))))
+        },
+    ),
+    known(
+        "enum-with-empty-payload",
+        Unspecified,
+        "an enum with an explicit representation whose variants only contain empty structs: rustc \
+         treats it as the bare tag, C sees a union of structs",
+        |_, f| {
+            all(f).any(|t| {
+                t.any(&|t| {
+                    matches!(t, Ty::Data(_, vs) if vs.iter().any(|v| !v.is_empty())
+                        && vs.iter().flatten().all(|t| t.layout(8).0 == 0))
+                })
+            })
+        },
+    ),
+    known(
+        "arm-explicit-alignment",
+        Unspecified,
+        "a struct with an explicit alignment: clang ignores the explicit part, as the AAPCS says, \
+         in fewer cases than rustc (not for the AArch64 soft-float ABI, nor inside other types)",
+        |t, f| (t.name == "aarch64-softfloat" || t.file == "arm") && f.params.iter().any(|p| p.any(&|t| {
+            matches!(t, Ty::Struct(g) | Ty::Union(g) if g.align.is_some_and(|a| a >= 8))
+        })),
+    ),
+    known(
+        "x86-union-expansion",
+        Llvm,
+        "a union with an explicit alignment that makes it larger than its fields: clang passes \
+         only the largest field, so the next argument is in a different place than `sizeof` says",
+        |t, f| {
+            x86_32(t) && f.params.iter().any(|t| {
+                matches!(t.peel(), Ty::Union(g) if g.align.is_some())
+            })
+        },
+    ),
+    known(
+        "x86-thiscall-struct",
+        Unspecified,
+        "a small struct as the first argument of a thiscall function: clang passes its contents in \
+         `ecx`, rustc passes it on the stack. The convention is meant for a `this` pointer",
+        |t, f| {
+            x86_32(t)
+                && f.conv == Conv::Thiscall
+                && f.params.iter().any(|p| p.is_agg() || matches!(p.peel(), Ty::Complex(_)))
+        },
+    ),
+    known(
+        "x86-msvc-explicit-alignment",
+        Unspecified,
+        "structs with an explicit alignment that is lower than the natural one count as \"required \
+         alignment\" in clang and are passed by pointer, but not in rustc",
+        |t, f| {
+            x86_32(t) && t.rust.contains("windows") && all(f).any(|p| p.any(&|t| {
+                matches!(t, Ty::Struct(g) | Ty::Union(g) if g.align.is_some())
+            }))
+        },
+    ),
+    known(
+        "x86-windows-variadic-vector",
+        Unspecified,
+        "a vector as a named argument of a variadic function on 32-bit Windows",
+        |t, f| {
+            x86_32(t)
+                && t.rust.contains("windows")
+                && f.va.is_some()
+                && f.params.iter().any(|p| matches!(p.peel(), Ty::Vector(..)))
+        },
+    ),
+    known(
+        "riscv-loongarch-complex-int-struct",
+        Llvm,
+        "a struct that contains only a complex integer: `detectFPCCEligibleStructHelper` in clang \
+         does not check that the element type is a float and expands it into two registers",
+        |t, f| {
+            matches!(t.file, "riscv" | "loongarch")
+                && all(f).any(|t| t.is_agg() && t.any(&|t| matches!(t, Ty::Complex(s) if s.is_int())))
+        },
+    ),
+    known(
+        "arm-half-vectors",
+        Unspecified,
+        "vectors of half-precision floats without `fullfp16`: clang passes them as integer \
+         vectors, rustc as `<4 x half>`, which LLVM splits up",
+        |t, f| {
+            t.file == "arm" && all(f).any(|t| t.any(&|t| matches!(t, Ty::Vector(Sc::F16 | Sc::Bf16, _))))
+        },
+    ),
+    known(
+        "mips-decay-padding",
+        Unspecified,
+        "`rustc_pass_indirectly_in_non_rustic_abis` does not advance the argument offset on MIPS. \
+         It is only used for `va_list`, which is a plain pointer there",
+        |t, f| matches!(t.file, "mips" | "mips64") && f.params.iter().any(Ty::decays),
+    ),
+    // ---- targets whose C ABI rustc does not claim to implement in full ----
+    known(
+        "gpu-and-micro-aggregates",
+        Rustc,
+        "AVR, MSP430, Xtensa, BPF, NVPTX, AMDGCN: aggregates or complex numbers are passed \
+         differently (by pointer instead of by value, or split up differently)",
+        |t, f| {
+            matches!(t.file, "avr" | "msp430" | "xtensa" | "bpf" | "nvptx64" | "amdgpu")
+                && all(f).any(|p| p.is_agg() || matches!(p.peel(), Ty::Complex(_)))
+        },
+    ),
+    known(
+        "bpf-return-extension",
+        Rustc,
+        "rustc assumes that small integers are returned extended, clang does not do that",
+        |t, f| t.file == "bpf" && f.ret.as_ref().is_some_and(|t| narrow(t, 8)),
+    ),
+    known(
+        "avr-bool-extension",
+        Rustc,
+        "clang extends `bool` arguments to 8 bits and relies on it, rustc does not",
+        |t, f| t.file == "avr" && all(f).any(|t| scalar(t) == Some(Sc::Bool)),
+    ),
+    known(
+        "amdgcn-extension",
+        Rustc,
+        "AMDGCN: clang extends small integers to 32 bits and relies on it, rustc does not",
+        |t, f| t.file == "amdgpu" && all(f).any(|p| narrow(p, 4)),
+    ),
+    // ---- LLVM ----
+    known_extra(
+        "preserve-most-return",
+        Llvm,
+        "`extern \"rust-cold\"` uses LLVM's `preserve_most`. The RISC-V, LoongArch and 32-bit x86 \
+         backends save and restore the return value register along with the others, so the caller \
+         sees its old contents",
+        Symptom::Values,
+        |t, x| x == X::Cold && (x86_32(t) || matches!(t.file, "riscv" | "loongarch")),
+    ),
+    known_extra(
+        "preserve-most-unsupported",
+        Rustc,
+        "`extern \"rust-cold\"` is accepted everywhere except on Windows, but not every LLVM \
+         backend implements `preserve_most`",
+        Symptom::Ice("Unsupported calling convention"),
+        |_, x| x == X::Cold,
+    ),
+    known_extra(
+        "llvm-intrinsic-elementtype",
+        Rustc,
+        "calls to `extern \"llvm-intrinsic\"` functions do not go through `FnAbi`, so the \
+         `elementtype` attribute that `ldrex` and `strex` need is never added, and LLVM crashes",
+        Symptom::Ice("killed by signal"),
+        |_, x| x == X::Intrinsic,
+    ),
+    // ---- different sizes or alignments ----
+    symptom(
+        Symptom::Layout,
+        known(
+            "aix-power-alignment",
+            Rustc,
+            "AIX aligns `double` to 8 bytes only as the first member of a struct, which `repr(C)` \
+             does not implement (there is a lint, `uses_power_alignment`)",
+            |t, f| t.name == "powerpc64-aix" && all(f).any(|t| t.is_agg() && has(t, &[Sc::F64])),
+        ),
+    ),
+    known(
+        "x86-64-bit-vector-return",
+        Rustc,
+        "structs containing 64-bit vectors are returned in memory, even where other small structs are \
+         returned in registers. Rust only has such vectors with `repr(simd)`, which is unstable",
+        |t, f| {
+            x86_32(t) && f.ret.as_ref().is_some_and(|t| {
+                t.is_agg() && t.any(&|t| matches!(t, Ty::Vector(_, 8)))
+            })
+        },
+    ),
+    known(
+        "x86_64-one-double-vector",
+        Unspecified,
+        "clang passes a struct containing a vector of one `double` in memory, because GCC does so. \
+         Rust has no such vector type outside of `repr(simd)`, which is unstable",
+        |t, f| {
+            t.rust.starts_with("x86_64")
+                && all(f).any(|t| t.any(&|t| matches!(t, Ty::Vector(Sc::F64, 8))))
+        },
+    ),
+    known(
+        "x86_64-win64-long-double",
+        Unspecified,
+        "Windows conventions do not know `f80` or `f128`. rustc passes both by pointer, like MinGW \
+         does. Clang only does so for `f80` on Windows itself, and not for `f128` in vectorcall",
+        |t, f| {
+            t.rust.starts_with("x86_64")
+                && (matches!(f.conv, Conv::Win64 | Conv::Efiapi)
+                    && all(f).any(|t| has(t, &[Sc::F80]))
+                    || f.conv == Conv::Vectorcall && all(f).any(|t| has(t, &[Sc::F80, Sc::F128])))
+        },
+    ),
+    known(
+        "i686-windows-bf16",
+        Unspecified,
+        "clang returns a struct containing a `__bf16` in an SSE register, but structs with any other \
+         floating-point type in an integer register",
+        |t, f| {
+            x86_32(t)
+                && t.rust.contains("windows")
+                && f.ret.as_ref().is_some_and(|t| t.is_agg() && has(t, &[Sc::Bf16]))
+        },
+    ),
+    known(
+        "aix-vector-struct-alignment",
+        Rustc,
+        "structs containing vectors are aligned to 16 bytes on the stack, not to 8. (There is a \
+         FIXME about this at the top of `powerpc64.rs`.)",
+        |t, f| t.name == "powerpc64-aix" && f.params.iter().any(|t| t.is_agg() && has_vector(t)),
+    ),
+    symptom(
+        Symptom::LayoutOrValues,
+        known(
+            "csky-vector-alignment",
+            Unspecified,
+            "vectors are aligned to 4 bytes by rustc, which goes by LLVM's data layout, and to their \
+             size by clang. Rust only has them with `repr(simd)`, which is unstable",
+            |t, f| t.file == "csky" && all(f).any(has_vector),
+        ),
+    ),
+    symptom(
+        Symptom::LayoutOrValues,
+        known(
+            "m68k-i64-alignment",
+            Unspecified,
+            "`int64_t` and types containing it are aligned to 8 bytes by clang and to 4 by rustc",
+            |t, f| t.file == "m68k" && all(f).any(|t| {
+                has(t, &[Sc::I64, Sc::U64]) || t.any(&|t| {
+                    matches!(t, Ty::CEnum(ERepr::I64, _) | Ty::Data(ERepr::I64, _))
+                })
+            }),
+        ),
+    ),
+    symptom(
+        Symptom::Layout,
+        known(
+            "amdgcn-i128-alignment",
+            Rustc,
+            "clang aligns `__int128` to 16 bytes on AMDGCN, rustc to 8",
+            |t, f| t.file == "amdgpu" && all(f).any(|t| has(t, &[Sc::I128, Sc::U128])),
+        ),
+    ),
+    symptom(
+        Symptom::Ice("rustc_pass_indirectly_in_non_rustic_abis"),
+        known(
+            "amdgcn-decay",
+            Rustc,
+            "`rustc_pass_indirectly_in_non_rustic_abis` is not implemented for AMDGCN. An assertion \
+             catches it, and nothing needs it there: `va_list` does not exist",
+            |t, f| t.file == "amdgpu" && f.params.iter().any(Ty::decays),
+        ),
+    ),
+    known(
+        "arm64_32-sign-extension",
+        Llvm,
+        "without optimisation, LLVM turns sign extension of an argument from 8 or 16 to 64 bits into \
+         nothing, although the caller only extends it to 32 bits",
+        |t, f| {
+            t.name == "arm64_32-watchos"
+                && f.params.iter().any(|t| matches!(scalar(t), Some(Sc::I8 | Sc::I16)))
+        },
+    ),
+    known(
+        "m68k-sign-extension",
+        Llvm,
+        "with optimisation, LLVM loses the sign extension of 16-bit integers loaded from memory",
+        |t, f| t.file == "m68k" && all(f).any(|t| aggregate_like(t) && has(t, &[Sc::I16])),
+    ),
+    symptom(
+        Symptom::Crash,
+        known(
+            "powerpc-variadic-complex",
+            Llvm,
+            "clang crashes when reading complex numbers from a `va_list` on 32-bit PowerPC",
+            |t, f| t.file == "powerpc" && f.va.iter().flatten().any(|t| complex(t, |_| true)),
+        ),
+    ),
+    symptom(
+        Symptom::Crash,
+        known(
+            "vectorcall-long-double",
+            Llvm,
+            "LLVM crashes on `f80` arguments of vectorcall functions, and on the way in which clang \
+             passes structs and complex numbers made of `f128`",
+            |t, f| {
+                t.is_x86()
+                    && f.conv == Conv::Vectorcall
+                    && all(f).any(|t| has(t, &[Sc::F80, Sc::F128]))
+            },
+        ),
+    ),
+    symptom(
+        Symptom::Crash,
+        known("avr-empty-struct", Llvm, "clang crashes on empty struct arguments on AVR", |t, f| {
+            t.file == "avr" && f.params.iter().any(empty)
+        }),
+    ),
+    symptom(
+        Symptom::Ice("nvptx64.rs"),
+        known(
+            "nvptx-overaligned",
+            Rustc,
+            "a type with an alignment of more than 16 runs into an `unreachable!`, both in \
+             `classify_aggregate` and in `classify_arg_kernel`",
+            |t, f| t.file == "nvptx64" && all(f).any(|t| t.is_agg() && t.layout(8).1 > 16),
+        ),
+    ),
+    known_extra(
+        "nvptx-overaligned-kernel",
+        Rustc,
+        "the same for arguments of kernels",
+        Symptom::Ice("nvptx64.rs"),
+        |t, x| t.file == "nvptx64" && x == X::Kernel,
+    ),
+    known_extra(
+        "xtensa-unsized",
+        Rustc,
+        "unsized arguments of `extern \"C\"` functions fail an assertion, because `classify_arg_ty` \
+         does not leave them alone like all others do",
+        Symptom::Ice("arg.layout.is_sized()"),
+        |t, x| x == X::ForeignUnsized && t.file == "xtensa",
+    ),
+    known_extra(
+        "x86-tailcc-aligned-stack",
+        Llvm,
+        "`extern \"tail\"` on x86: the callee pops its arguments, and LLVM gets the amount wrong if \
+         one of them is aligned to more than the stack (32 bits), or more than 16 bytes (64 bits)",
+        Symptom::Values,
+        |t, x| x == X::Tail && t.is_x86(),
+    ),
+    symptom(
+        Symptom::Ice("mir/block.rs"),
+        known(
+            "x86_64-windows-empty-return",
+            Rustc,
+            "calling a function that returns an empty struct crashes rustc, because the return \
+             value is indirect but the place it goes to has already been treated as a ZST",
+            |t, f| {
+                let win = matches!(f.conv, Conv::Win64 | Conv::Efiapi | Conv::Vectorcall);
+                t.rust.starts_with("x86_64")
+                    && (t.rust.contains("windows-gnu") || win)
+                    && f.ret.as_ref().is_some_and(empty)
+            },
+        ),
+    ),
+    symptom(
+        Symptom::Symbol,
+        known(
+            "win32-decoration-decay",
+            Rustc,
+            "the `@n` suffix of stdcall, fastcall and vectorcall symbols counts the full size of \
+             types with `rustc_pass_indirectly_in_non_rustic_abis` instead of that of a pointer",
+            |t, f| t.rust.contains("windows") && f.conv != Conv::C && f.params.iter().any(Ty::decays),
+        ),
+    ),
+];
+
+/// Is `f` known to fail in some way?
+pub fn func(t: &Target, f: &Func) -> bool {
+    KNOWN.iter().any(|k| (k.func)(t, f))
+}
+
+pub fn extra(t: &Target, x: X) -> bool {
+    KNOWN.iter().any(|k| (k.extra)(t, x))
+}
+
+/// The entry that explains why `case` failed, if there is one.
+pub fn explain(t: &Target, case: &Case, kind: &Kind) -> Option<&'static Known> {
+    // If the program died without a trace, any function may be at fault. (Layout checks belong to no
+    // function either.)
+    let failed: Vec<usize> = kind.fails().iter().map(|f| f.func).filter(|i| *i < 2000).collect();
+    let blame = |i: usize| failed.is_empty() || kind.class() == "layout" || failed.contains(&i);
+    KNOWN.iter().filter(|k| k.symptom.matches(kind)).find(|k| affects(k, t, case, &blame))
+}
+
+/// Would this function keep the program from being built?
+pub fn crashes(t: &Target, f: &Func) -> bool {
+    let stops = |s| !matches!(s, Symptom::Values | Symptom::Layout | Symptom::LayoutOrValues);
+    KNOWN.iter().any(|k| stops(k.symptom) && (k.func)(t, f))
+}
+
+/// Entries that say that this case should have failed.
+pub fn predicted<'a>(t: &'a Target, case: &'a Case) -> impl Iterator<Item = &'static Known> + 'a {
+    KNOWN.iter().filter(|k| affects(k, t, case, &|_| true))
+}
+
+fn affects(k: &Known, t: &Target, case: &Case, blame: &dyn Fn(usize) -> bool) -> bool {
+    case.funcs.iter().enumerate().any(|(i, f)| blame(i) && (k.func)(t, f))
+        || case.extras.iter().enumerate().any(|(i, x)| blame(1000 + i) && (k.extra)(t, x.kind))
+        // The layout of a type does not depend on what is done with it.
+        || matches!(k.symptom, Symptom::Layout | Symptom::LayoutOrValues)
+            && case.extras.iter().any(|x| {
+                let params = x.tys.clone();
+                let (va, va_fwd, via_ptr) = (None, false, false);
+                (k.func)(t, &Func { conv: Conv::C, params, ret: None, va, va_fwd, via_ptr, seed: 0 })
+            })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ty::Agg;
+
+    #[test]
+    fn scalars_of_nested_structs() {
+        let inner = Ty::Struct(Agg { f: vec![Ty::S(Sc::Ptr)], ..Agg::default() });
+        let t = Ty::Struct(Agg { f: vec![Ty::S(Sc::F32), inner], ..Agg::default() });
+        assert_eq!(scalars(&t), Some(vec![Sc::F32, Sc::Ptr]));
+        assert_eq!(scalars(&Ty::Union(Agg { f: vec![t], ..Agg::default() })), None);
+    }
+
+    #[test]
+    fn ids_are_unique() {
+        let mut ids: Vec<_> = KNOWN.iter().map(|k| k.id).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), KNOWN.len());
+    }
+}

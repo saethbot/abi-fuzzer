@@ -1,0 +1,19 @@
+[package]
+name = "abi-fuzz"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Coverage-guided differential fuzzer for rustc's ABI code, using clang as the oracle"
+
+[dependencies]
+flate2 = "1"
+md5 = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasmi = { version = "0.51", features = ["simd"] }
+
+[profile.release]
+debug = 1
+
+# Not a member of the rust-lang/rust workspace: this is a standalone tool.
+[workspace]

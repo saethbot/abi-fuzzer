@@ -1,0 +1,29 @@
+# Bootstrap configuration for the coverage-instrumented compiler used by abi-fuzz.
+#
+# This deliberately lives in its own build directory so it never disturbs a regular `build/`.
+# Use it through `scripts/setup.sh`, which also installs the RUSTC_WRAPPER that restricts
+# `-Cinstrument-coverage` to the ABI crates.
+change-id = "ignore"
+
+[llvm]
+download-ci-llvm = true
+
+[build]
+build-dir = "build/abi-fuzz/rust"
+docs = false
+extended = false
+submodules = false
+locked-deps = true
+
+[rust]
+channel = "nightly"
+download-rustc = false
+incremental = false
+codegen-units = 16
+lto = "off"
+debuginfo-level = 0
+# We want internal compiler assertions to fire: an ICE is a finding.
+debug-assertions = true
+debug-assertions-std = false
+overflow-checks = true
+deny-warnings = false
