@@ -11,7 +11,7 @@ See [NOTES.md](NOTES.md) for the state of things, the findings so far, and what 
 
 ## Setup
 
-This needs an x86-64 Linux host, about 40 GB of disk space, cmake, ninja, a C++ compiler and
+This needs an x86-64 Linux host, about 13 GB of disk space on top of the sources, cmake, ninja, a C++ compiler and
 `qemu-user-static`. The repository has to be cloned into a rust-lang/rust checkout. It was developed
 against commit `143bfab4aedf6c025c0becfe9fb73f928b2c56f9` (1.103.0-nightly, 2026-12-26):
 
