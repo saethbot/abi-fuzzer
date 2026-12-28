@@ -82,8 +82,8 @@ including ones where they are not supported and therefore fail.
 
 - **`mixed-vector-aggregate`, a regression on stable:** structs of same-sized vectors with different
   element types, such as `{ float32x4_t, uint32x4_t }`, are not recognised as homogeneous vector
-  aggregates. Values arrive wrong on aarch64-linux, aarch64-darwin, aarch64_be, armv7 hard-float,
-  powerpc64le-linux and powerpc64-musl. `HomogeneousAggregate::merge` in
+  aggregates. Values arrive wrong on aarch64-linux, aarch64-darwin, aarch64-windows, aarch64_be, armv7
+  hard-float, powerpc64le-linux and powerpc64-musl. `HomogeneousAggregate::merge` in
   `compiler/rustc_abi/src/callconv.rs` compares whole `Reg`s, including `hint_vector_elem`, a field
   that came with commit `6f428df8dfe` (2026-04-08) and is documented to be an optimisation hint.
   Reported as rust-lang/rust#167592; #167595 is an open pull request that fixes it.
@@ -123,8 +123,10 @@ including ones where they are not supported and therefore fail.
 - `x86-regparm`: `-Zregparm=3`, which exists for the Linux kernel, passes structs, 64-bit integers and the
   hidden return pointer on the stack. With `-mregparm=3`, both GCC and clang use registers for them.
 - `softfloat-varargs`, `x86_64-softfloat-float-pair`: bare-metal soft-float targets.
-- `empty-struct` (including arguments on powerpc-netbsd), `empty-struct-over-aligned`,
-  `x86_64-windows-empty-return` (an ICE).
+- `x86_64-windows-empty-return`: an ICE when calling a function that returns an empty struct. On x86-64
+  Windows, GNU and MSVC, this includes `extern "C"`; on other x86-64 targets, it takes a Windows
+  convention, such as `extern "win64"` or `extern "efiapi"`. `extern "sysv64"` works everywhere.
+- `empty-struct` (including arguments on powerpc-netbsd), `empty-struct-over-aligned`.
 - `aarch64_be-vector-return`, `s390x-transparent-vector`, `s390x-vector-in-union-or-array`, `wasm-vector-struct`.
 - `avr-aggregates`: `callconv/avr.rs` says that it does the same as clang, but clang has changed.
   `amdgcn-aggregates`: a known gap, see the FIXME in `callconv/amdgpu.rs`.
@@ -168,6 +170,50 @@ For clang and LLVM:
   LLVM signatures. If they are the same, it blames `m68k-miscompilation` instead of reporting a finding.
 
 Unless it says otherwise, what the entries say about GCC and MSVC is from memory, and neither was run.
+
+### Tier 1
+
+These are the entries that matter for the eight targets with `tier: Some(1)` in `rustc_target` as of
+2026-12-28: aarch64 and x86-64 Linux, aarch64 macOS, aarch64 and x86-64 Windows (MSVC), x86-64 Windows (GNU),
+i686 Linux and i686 Windows (MSVC). To find them, every witness was run with its target replaced by each of
+these, and compared with the campaigns' lists of targets. (On its own, the former is misleading: some
+witnesses fail elsewhere for other reasons.) "Stable" means that rustc accepts a small example
+with `RUSTC_BOOTSTRAP=-1`, which turns unstable features off.
+
+Bugs in rustc that stable code can run into:
+
+| Entry | Targets | Effect |
+|---|---|---|
+| `mixed-vector-aggregate` | aarch64: Linux, macOS, Windows | wrong values or a crash |
+| `x86_64-windows-empty-return` | x86-64 Windows; Linux with `extern "win64"` or `"efiapi"` | ICE |
+| `x86-fastcall-i64-msvc` | i686 Windows | wrong values |
+| `x86-fastcall-small-struct` | i686 Linux | wrong values |
+| `aarch64-windows-variadic-vector` | aarch64 Windows | wrong values |
+| `empty-struct` (return values, a GNU C extension) | i686 Linux | crash |
+| `enum-scalar-alignment` | i686 Linux | ICE, only if rustc has debug assertions |
+
+Bugs in rustc that need an unstable feature:
+
+- vectorcall on x86: `vectorcall-hva`, `vectorcall-vector-overflow`, `x86-inreg-f128`, and
+  `win32-decoration-decay`, which needs an internal attribute as well.
+- i686: `x86-regparm` (`-Zregparm`), `x86-64-bit-vector-return` (`repr(simd)`).
+- aarch64: `transparent-union-alignment` (Linux), `swift-lowering` (macOS).
+
+Bugs in clang or LLVM that stable code can run into:
+
+- `x86-thiscall-struct-crash` (i686): with optimisation, rustc aborts, too. An example for MSVC is a call
+  of `extern "thiscall" fn(S)` with `#[repr(C)] struct S(i32)`.
+- `x86-union-expansion` (i686), `x86-fastcall-i64` (i686 Linux), `x86_64-avx-union` (x86-64 Linux with AVX),
+  `aarch64-darwin-variadic-vector-struct` (macOS).
+
+Those that need an unstable feature: `x86-32-preserve-most-return`, `x86-32-preserve-most-unwind`,
+`x86-tailcc-aligned-stack`, `aarch64-tailcc-stack-size`, `x86-interrupt-fpo`, `aarch64-windows-variadic-half`,
+`vectorcall-i128-vector`, `vectorcall-long-double`, `vectorcall-tail-call`, `x86_64-union-f128-doubles`.
+
+Nobody is clearly wrong about `zero-size-member` (likely the most relevant one, since a member of type
+`[T; 0]` is enough), `x86-thiscall-struct`, `x86-32-return-odd-fields`, `x86-msvc-explicit-alignment`,
+`x86-windows-variadic-vector`, `vector-of-128-bit-elements`, `x86_64-one-double-vector`,
+`x86_64-win64-long-double`, `vectorcall-x86_64-sysv` and `x86-complex-f128`.
 
 ### GCC on x86 Linux
 

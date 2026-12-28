@@ -1360,11 +1360,13 @@ pub const KNOWN: &[Known] = &[
             "x86_64-windows-empty-return",
             Rustc,
             "calling a function that returns an empty struct crashes rustc, because the return \
-             value is indirect but the place it goes to has already been treated as a ZST",
+             value is indirect but the place it goes to has already been treated as a ZST. This \
+             happens with MSVC targets, too, but there C has no empty structs of size 0, so they \
+             are not generated",
             |t, f| {
                 let win = matches!(f.conv, Conv::Win64 | Conv::Efiapi | Conv::Vectorcall);
                 t.rust.starts_with("x86_64")
-                    && (t.rust.contains("windows-gnu") || win)
+                    && (win || t.rust.contains("windows") && f.conv == Conv::C)
                     && f.ret.as_ref().is_some_and(empty)
             },
         ),
