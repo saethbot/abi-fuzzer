@@ -1,111 +1,114 @@
 exit 0
-  243s   19887 execs +3261 reducing (95/s)  17013 pass  34 rejected  2475 failing (44 distinct)  corpus 11485  cov 1907/2051
+  260s   20292 execs +3270 reducing (90/s)  17345 pass  34 rejected  2548 failing (44 distinct)  corpus 12019  cov 1907/2051
 most common rejections:
       34 m68k-linux: too large
 
 known disagreements (see src/known.rs):
-    28 failed   81 passed  Rustc mixed-vector-aggregate  [aarch64-darwin aarch64-linux aarch64-windows aarch64_be-linux arm64_32-watchos arm64ec-windows armv7-linux-hf armv7k-watchos powerpc64-aix powerpc64-linux-v1 powerpc64-musl-v2 powerpc64le-linux thumbv7a-vexos]
-    16 failed   11 passed  Rustc aarch64_be-vector-return  [aarch64_be-linux]
-    13 failed    6 passed  Rustc s390x-transparent-vector  [s390x-linux-z13]
-    38 failed   45 passed  Rustc wasm-vector-struct  [wasm32 wasm32-simd wasm64]
-    42 failed   38 passed  Rustc riscv-loongarch-float-pointer-pair  [loongarch32-none loongarch64-linux loongarch64-linux-lasx loongarch64-softfloat riscv32gc-linux riscv32imafc-none riscv64gc-linux]
-    21 failed  106 passed  Rustc riscv-loongarch-stack-extension  [loongarch32-none loongarch64-linux loongarch64-linux-lasx loongarch64-softfloat riscv32e-none riscv32gc-linux riscv32imac-none riscv32imafc-none riscv64gc-linux riscv64imac-none]
-    47 failed   76 passed  Rustc mips64-missing-extension  [mips64-linux mips64el-linux]
-    37 failed   15 passed  Llvm x86-fastcall-i64  [i586-linux i686-darwin i686-linux i686-linux-regparm3 i686-linux-regstruct i686-softfloat i686-windows-gnu]
-    13 failed    5 passed  Rustc x86-fastcall-i64-msvc  [i686-windows-msvc i686-windows-regparm2]
-    83 failed   46 passed  Rustc x86-fastcall-small-struct  [i586-linux i686-darwin i686-linux i686-linux-regparm3 i686-linux-regstruct i686-softfloat i686-windows-gnu]
-    16 failed   33 passed  Rustc softfloat-varargs  [aarch64-softfloat s390x-softfloat]
-    19 failed   25 passed  Rustc x86_64-softfloat-float-pair  [x86_64-softfloat]
-   110 failed  105 passed  Rustc empty-struct  [amdgcn bpf i586-linux i686-linux i686-linux-regparm3 i686-softfloat m68k-linux mips-linux mipsel-linux msp430 nvptx64 powerpc-linux powerpc-linux-spe powerpc-netbsd powerpc64-aix powerpc64-linux-v1 s390x-linux s390x-linux-z13 s390x-softfloat sparc-linux sparc64-linux x86_64-softfloat xtensa-none]
-    10 failed    6 passed  Rustc sparc64-hidden-pointer  [sparc64-linux]
-    32 failed   31 passed  Llvm mips64-i128-alignment  [mips64-linux mips64el-linux]
-     8 failed   12 passed  Llvm mips-empty-struct-alignment  [mips-linux mips64-linux mips64el-linux mipsel-linux]
-    22 failed   27 passed  Unspecified x86-32-return-odd-fields  [i586-linux i686-darwin i686-linux-regparm3 i686-linux-regstruct i686-windows-gnu i686-windows-msvc i686-windows-regparm2]
-    13 failed   60 passed  Unspecified powerpc64-union-double-vector  [powerpc64-aix powerpc64-linux-v1 powerpc64-musl-v2]
-     3 failed    3 passed  Llvm hexagon-variadic-empty  [hexagon-linux hexagon-none]
-     2 failed 4403 passed  Rustc enum-scalar-alignment  [avr msp430]
-     5 failed   34 passed  Llvm hexagon-variadic-split  [hexagon-linux hexagon-none]
-     2 failed   30 passed  Llvm aarch64-windows-variadic-half  [aarch64-windows]
-     9 failed   26 passed  Rustc empty-struct-over-aligned  [powerpc64-linux-v1 powerpc64-musl-v2 powerpc64le-linux]
-    31 failed   11 passed  Rustc powerpc-small-struct-return  [powerpc-netbsd]
-    14 failed    7 passed  Rustc x86-darwin-vector-alignment  [i686-darwin]
-     6 failed   26 passed  Rustc powerpc64-elfv1-union  [powerpc64-linux-v1]
-    21 failed   46 passed  Rustc arm64_32-stack-slots  [arm64_32-watchos]
-    10 failed   23 passed  Rustc arm64ec-variadic  [arm64ec-windows]
-     2 failed   13 passed  Rustc s390x-vector-in-union-or-array  [s390x-linux-z13]
-    22 failed    1 passed  Rustc xtensa-stack-extension  [xtensa-none]
-    29 failed  166 passed  Unspecified zero-size-member  [aarch64-darwin aarch64-linux aarch64_be-linux arm64_32-watchos armv7-linux-hf armv7k-watchos powerpc64-aix thumbv7a-vexos thumbv8m-none x86_64-darwin x86_64-linux x86_64-linux-avx2 x86_64-linux-avx512]
-     9 failed    7 passed  Rustc aarch64-windows-variadic-vector  [aarch64-windows]
-    55 failed   26 passed  Rustc vectorcall-hva  [i686-linux i686-linux-regparm3 i686-linux-regstruct i686-windows-gnu i686-windows-msvc i686-windows-regparm2 x86_64-windows-gnu x86_64-windows-msvc]
-   328 failed  119 passed  Rustc x86-regparm  [i686-linux-regparm3 i686-linux-regstruct i686-windows-regparm2]
-     5 failed    6 passed  Rustc x86-inreg-f128  [i686-linux i686-windows-gnu]
-    16 failed    3 passed  Rustc swift-lowering  [aarch64-darwin]
-     3 failed    6 passed  Rustc vectorcall-vector-overflow  [i686-linux i686-windows-gnu]
-    47 failed   17 passed  Unspecified vectorcall-x86_64-sysv  [x86_64-linux x86_64-linux-avx2 x86_64-linux-avx512]
-    37 failed   16 passed  Rustc transparent-union-alignment  [aarch64-linux aarch64_be-linux arm-linux-soft armeb-linux-soft armv7-linux-hf thumbv7a-vexos thumbv8m-none]
-    13 failed    0 passed  Deliberate sparc64-complex-small-int  [sparc64-linux]
-    52 failed   15 passed  Deliberate powerpc-sparc-complex  [powerpc-linux powerpc-linux-spe powerpc-netbsd sparc-linux]
-    18 failed   11 passed  Deliberate x86-complex-f128  [i586-linux i686-linux i686-windows-gnu]
-    11 failed   13 passed  Deliberate mips64-complex-float-slots  [mips64-linux mips64el-linux]
+    28 failed   83 passed  Rustc mixed-vector-aggregate  [aarch64-darwin aarch64-linux aarch64-windows aarch64_be-linux arm64_32-watchos arm64ec-windows armv7-linux-hf armv7k-watchos powerpc64-aix powerpc64-musl-v2 powerpc64le-linux thumbv7a-vexos]
+    15 failed   10 passed  Rustc aarch64_be-vector-return  [aarch64_be-linux]
+    15 failed    6 passed  Rustc s390x-transparent-vector  [s390x-linux-z13]
+    39 failed   44 passed  Rustc wasm-vector-struct  [wasm32 wasm32-simd wasm64]
+    38 failed   44 passed  Rustc riscv-loongarch-float-pointer-pair  [loongarch32-none loongarch64-linux loongarch64-linux-lasx loongarch64-softfloat riscv32gc-linux riscv32imafc-none riscv64gc-linux riscv64imac-none]
+    20 failed  106 passed  Rustc riscv-loongarch-stack-extension  [loongarch32-none loongarch64-linux loongarch64-linux-lasx loongarch64-softfloat riscv32e-none riscv32gc-linux riscv32imac-none riscv32imafc-none riscv64gc-linux riscv64imac-none]
+    46 failed   68 passed  Rustc mips64-missing-extension  [mips64-linux mips64el-linux]
+    39 failed   18 passed  Llvm x86-fastcall-i64  [i586-linux i686-darwin i686-linux i686-linux-regparm3 i686-linux-regstruct i686-softfloat i686-windows-gnu]
+    11 failed    7 passed  Rustc x86-fastcall-i64-msvc  [i686-windows-msvc i686-windows-regparm2]
+    82 failed   48 passed  Rustc x86-fastcall-small-struct  [i586-linux i686-darwin i686-linux i686-linux-regparm3 i686-linux-regstruct i686-softfloat i686-windows-gnu]
+    18 failed   32 passed  Rustc softfloat-varargs  [aarch64-softfloat s390x-softfloat]
+    23 failed   23 passed  Rustc x86_64-softfloat-float-pair  [x86_64-softfloat]
+   115 failed  108 passed  Rustc empty-struct  [avr bpf i586-linux i686-linux i686-linux-regparm3 i686-softfloat m68k-linux mips-linux mipsel-linux msp430 nvptx64 powerpc-linux powerpc-linux-spe powerpc-netbsd powerpc64-aix powerpc64-linux-v1 s390x-linux s390x-linux-z13 s390x-softfloat sparc-linux sparc64-linux x86_64-softfloat xtensa-none]
+     8 failed    9 passed  Rustc sparc64-hidden-pointer  [sparc64-linux]
+    29 failed   28 passed  Llvm mips64-i128-alignment  [mips64-linux mips64el-linux]
+     9 failed   14 passed  Llvm mips-empty-struct-alignment  [mips-linux mips64-linux mips64el-linux mipsel-linux]
+    22 failed   32 passed  Unspecified x86-32-return-odd-fields  [i586-linux i686-darwin i686-linux-regparm3 i686-linux-regstruct i686-windows-gnu i686-windows-msvc i686-windows-regparm2]
+    11 failed   71 passed  Unspecified powerpc64-union-double-vector  [powerpc64-aix powerpc64-linux-v1 powerpc64-musl-v2]
+     5 failed    4 passed  Llvm hexagon-variadic-empty  [hexagon-linux hexagon-none]
+     2 failed    0 passed  Rustc avr-dropped-varargs  [avr]
+     5 failed 4516 passed  Rustc enum-scalar-alignment  [avr m68k-linux msp430]
+     6 failed   32 passed  Llvm hexagon-variadic-split  [hexagon-linux hexagon-none]
+     2 failed   32 passed  Llvm aarch64-windows-variadic-half  [aarch64-windows]
+    10 failed   27 passed  Rustc empty-struct-over-aligned  [powerpc64-linux-v1 powerpc64-musl-v2 powerpc64le-linux]
+    29 failed   15 passed  Rustc powerpc-small-struct-return  [powerpc-netbsd]
+    14 failed    4 passed  Rustc x86-darwin-vector-alignment  [i686-darwin]
+     6 failed   33 passed  Rustc powerpc64-elfv1-union  [powerpc64-linux-v1]
+    20 failed   40 passed  Rustc arm64_32-stack-slots  [arm64_32-watchos]
+    11 failed   26 passed  Rustc arm64ec-variadic  [arm64ec-windows]
+     2 failed   12 passed  Rustc s390x-vector-in-union-or-array  [s390x-linux-z13]
+    21 failed    1 passed  Rustc xtensa-stack-extension  [xtensa-none]
+    29 failed  162 passed  Unspecified zero-size-member  [aarch64-darwin aarch64-linux aarch64_be-linux arm64_32-watchos armv7-linux-hf armv7k-watchos powerpc64-aix thumbv7a-vexos thumbv8m-none x86_64-darwin x86_64-linux-avx2 x86_64-linux-avx512]
+    11 failed    5 passed  Rustc aarch64-windows-variadic-vector  [aarch64-windows]
+    57 failed   27 passed  Rustc vectorcall-hva  [i686-linux i686-linux-regparm3 i686-linux-regstruct i686-windows-gnu i686-windows-msvc i686-windows-regparm2 x86_64-windows-gnu x86_64-windows-msvc]
+   329 failed  122 passed  Rustc x86-regparm  [i686-linux-regparm3 i686-linux-regstruct i686-windows-regparm2]
+     4 failed    5 passed  Rustc x86-inreg-f128  [i686-linux i686-windows-gnu]
+    13 failed    0 passed  Rustc swift-lowering  [aarch64-darwin]
+     2 failed    6 passed  Rustc vectorcall-vector-overflow  [i686-linux i686-windows-gnu]
+    43 failed    8 passed  Unspecified vectorcall-x86_64-sysv  [x86_64-linux x86_64-linux-avx2 x86_64-linux-avx512]
+    40 failed   19 passed  Rustc transparent-union-alignment  [aarch64-linux aarch64_be-linux arm-linux-soft armeb-linux-soft armv7-linux-hf thumbv7a-vexos thumbv8m-none]
+    16 failed    0 passed  Deliberate sparc64-complex-small-int  [sparc64-linux]
+    54 failed   15 passed  Deliberate powerpc-sparc-complex  [powerpc-linux powerpc-linux-spe powerpc-netbsd sparc-linux]
+    19 failed    7 passed  Deliberate x86-complex-f128  [i586-linux i686-linux i686-windows-gnu]
+    15 failed    8 passed  Deliberate mips64-complex-float-slots  [mips64-linux mips64el-linux]
      2 failed    4 passed  Llvm sparc64-slot-count  [sparc64-linux]
      3 failed   10 passed  Llvm x86_64-softfloat-register-count  [x86_64-softfloat]
-    32 failed   12 passed  Unspecified mips-complex-int-return  [mips-linux mips64-linux mips64el-linux mipsel-linux]
-     6 failed   12 passed  Unspecified sparc64-float-union  [sparc64-linux]
-     6 failed   21 passed  Unspecified x86_64-darwin-x87-union  [x86_64-darwin]
-    37 failed  169 passed  Unspecified vector-of-128-bit-elements  [aarch64-darwin aarch64-linux aarch64-windows aarch64_be-linux i686-linux i686-windows-gnu powerpc64-linux-v1 powerpc64-musl-v2 x86_64-darwin x86_64-linux x86_64-linux-avx2 x86_64-linux-avx512 x86_64-windows-gnu x86_64-windows-msvc]
-    28 failed  134 passed  Unspecified enum-with-empty-payload  [armeb-linux-soft avr msp430 nvptx64 powerpc-linux powerpc-linux-spe powerpc-netbsd powerpc64-aix sparc-linux thumbv7a-vexos thumbv8m-none wasm32 wasm32-simd wasm64 xtensa-none]
-     9 failed   56 passed  Llvm x86-union-expansion  [i586-linux i686-darwin i686-linux i686-softfloat i686-windows-gnu]
-     9 failed   33 passed  Unspecified x86-thiscall-struct  [i686-softfloat i686-windows-gnu i686-windows-msvc]
-     6 failed   51 passed  Unspecified x86-msvc-explicit-alignment  [i686-windows-msvc]
-     2 failed   14 passed  Unspecified x86-windows-variadic-vector  [i686-windows-msvc]
-    27 failed  163 passed  Llvm riscv-loongarch-complex-int-struct  [riscv32gc-linux riscv32imafc-none riscv64gc-linux]
-    12 failed   30 passed  Unspecified arm-half-vectors  [armv7-linux-hf]
-     6 failed   50 passed  Unspecified mips-decay-padding  [mips-linux mipsel-linux]
-    54 failed    4 passed  Rustc avr-aggregates  [avr]
-    62 failed    6 passed  Rustc amdgcn-aggregates  [amdgcn]
+    36 failed   13 passed  Unspecified mips-complex-int-return  [mips-linux mips64-linux mips64el-linux mipsel-linux]
+     6 failed   11 passed  Unspecified sparc64-float-union  [sparc64-linux]
+     6 failed   23 passed  Unspecified x86_64-darwin-x87-union  [x86_64-darwin]
+    36 failed  172 passed  Unspecified vector-of-128-bit-elements  [aarch64-darwin aarch64-linux aarch64-windows aarch64_be-linux i686-linux i686-windows-gnu powerpc64-linux-v1 powerpc64-musl-v2 x86_64-darwin x86_64-linux x86_64-linux-avx2 x86_64-linux-avx512 x86_64-windows-gnu x86_64-windows-msvc]
+    33 failed  129 passed  Unspecified enum-with-empty-payload  [armeb-linux-soft avr msp430 nvptx64 powerpc-linux powerpc-linux-spe powerpc-netbsd powerpc64-aix sparc-linux thumbv7a-vexos thumbv8m-none wasm32 wasm32-simd wasm64 xtensa-none]
+    12 failed   53 passed  Llvm x86-union-expansion  [i586-linux i686-darwin i686-linux i686-softfloat i686-windows-gnu i686-windows-msvc]
+    10 failed   30 passed  Unspecified x86-thiscall-struct  [i686-linux i686-softfloat i686-windows-gnu i686-windows-msvc]
+     5 failed   52 passed  Unspecified x86-msvc-explicit-alignment  [i686-windows-msvc]
+     5 failed   17 passed  Unspecified x86-windows-variadic-vector  [i686-windows-msvc]
+    26 failed  161 passed  Llvm riscv-loongarch-complex-int-struct  [riscv32gc-linux riscv32imafc-none riscv64gc-linux]
+    13 failed   29 passed  Unspecified arm-half-vectors  [armv7-linux-hf]
+     8 failed   52 passed  Unspecified mips-decay-padding  [mips-linux mips64-linux mipsel-linux]
+    54 failed    5 passed  Rustc avr-aggregates  [avr]
+    65 failed    6 passed  Rustc amdgcn-aggregates  [amdgcn]
     49 failed    1 passed  Unspecified msp430-aggregates  [msp430]
-    46 failed    8 passed  Llvm xtensa-aggregates  [xtensa-none]
+    49 failed    7 passed  Llvm xtensa-aggregates  [xtensa-none]
     29 failed    0 passed  Llvm bpf-large-struct  [bpf]
-     4 failed    0 passed  Rustc bpf-return-extension  [bpf]
+     6 failed    1 passed  Rustc bpf-return-extension  [bpf]
      1 failed    1 passed  Rustc avr-bool-extension  [avr]
      2 failed    0 passed  Rustc amdgcn-extension  [amdgcn]
-     5 failed    9 passed  Llvm aarch64-softfloat-explicit-alignment  [aarch64-softfloat]
-     8 failed   24 passed  Llvm x86_64-union-f128-doubles  [x86_64-linux x86_64-linux-avx2 x86_64-linux-avx512]
-     4 failed   12 passed  Llvm aarch64-darwin-variadic-vector-struct  [aarch64-darwin]
-     5 failed   31 passed  Llvm x86_64-avx-union  [x86_64-linux-avx2 x86_64-linux-avx512]
-    42 failed   76 passed  Llvm preserve-most-return  [loongarch64-linux loongarch64-linux-lasx loongarch64-softfloat riscv32e-none riscv32gc-linux riscv32imac-none riscv32imafc-none riscv64gc-linux riscv64imac-none]
-    23 failed   79 passed  Llvm x86-32-preserve-most-return  [i586-linux i686-linux i686-linux-regparm3 i686-linux-regstruct i686-softfloat]
-     5 failed   79 passed  Llvm x86-32-preserve-most-unwind  [i586-linux i686-linux i686-linux-regparm3 i686-linux-regstruct i686-softfloat]
-    12 failed  613 passed  Rustc preserve-most-unsupported  [arm-linux-soft armeb-linux-soft armv7-linux-hf]
+     5 failed    7 passed  Llvm aarch64-softfloat-explicit-alignment  [aarch64-softfloat]
+     9 failed   21 passed  Llvm x86_64-union-f128-doubles  [x86_64-linux x86_64-linux-avx2 x86_64-linux-avx512]
+     3 failed   12 passed  Llvm aarch64-darwin-variadic-vector-struct  [aarch64-darwin]
+     5 failed   29 passed  Llvm x86_64-avx-union  [x86_64-linux-avx2 x86_64-linux-avx512]
+    42 failed   73 passed  Llvm preserve-most-return  [loongarch64-linux loongarch64-linux-lasx loongarch64-softfloat riscv32e-none riscv32gc-linux riscv32imac-none riscv32imafc-none riscv64gc-linux riscv64imac-none]
+    26 failed   80 passed  Llvm x86-32-preserve-most-return  [i586-linux i686-linux i686-linux-regparm3 i686-linux-regstruct i686-softfloat]
+     5 failed   80 passed  Llvm x86-32-preserve-most-unwind  [i586-linux i686-linux i686-linux-regparm3 i686-linux-regstruct i686-softfloat]
+    13 failed  617 passed  Rustc preserve-most-unsupported  [arm-linux-soft armeb-linux-soft armv7-linux-hf]
+     1 failed    3 passed  Llvm x86-interrupt-fpo  [i686-windows-msvc]
     12 failed    0 passed  Rustc llvm-intrinsic-elementtype  [armv7-linux-hf thumbv8m-none]
-    11 failed   69 passed  Rustc aix-power-alignment  [powerpc64-aix]
-    24 failed   38 passed  Rustc x86-64-bit-vector-return  [i586-linux i686-darwin i686-linux i686-softfloat i686-windows-gnu i686-windows-msvc]
-    22 failed   53 passed  Unspecified x86_64-one-double-vector  [x86_64-darwin x86_64-linux x86_64-linux-avx2 x86_64-linux-avx512 x86_64-softfloat x86_64-windows-gnu x86_64-windows-msvc]
-     5 failed   34 passed  Unspecified x86_64-win64-long-double  [x86_64-linux x86_64-linux-avx512 x86_64-windows-gnu]
-     3 failed   20 passed  Unspecified i686-windows-bf16  [i686-windows-gnu]
-     3 failed   10 passed  Rustc aix-vector-struct-alignment  [powerpc64-aix]
-    40 failed   12 passed  Unspecified csky-vector-alignment  [csky-linux]
-    43 failed   39 passed  Unspecified m68k-i64-alignment  [m68k-linux]
-    10 failed   10 passed  Rustc amdgcn-i128-alignment  [amdgcn]
-     5 failed    1 passed  Rustc amdgcn-decay  [amdgcn]
-     2 failed    9 passed  Llvm arm64_32-sign-extension  [arm64_32-watchos]
-    41 failed  201 passed  Llvm m68k-miscompilation  [m68k-linux]
-    34 failed    0 passed  Llvm powerpc-variadic-complex  [powerpc-linux powerpc-linux-spe powerpc-netbsd]
-    19 failed   25 passed  Llvm vectorcall-long-double  [i686-linux i686-linux-regparm3 i686-linux-regstruct i686-windows-gnu x86_64-linux x86_64-linux-avx2]
-     3 failed   13 passed  Llvm vectorcall-tail-call  [x86_64-linux x86_64-linux-avx2]
-     8 failed   33 passed  Llvm x86-thiscall-struct-crash  [i586-linux i686-linux i686-linux-regparm3 i686-linux-regstruct]
-     4 failed    0 passed  Llvm avr-empty-struct  [avr]
-    22 failed    7 passed  Rustc nvptx-overaligned  [nvptx64]
+    13 failed   62 passed  Rustc aix-power-alignment  [powerpc64-aix]
+    25 failed   37 passed  Rustc x86-64-bit-vector-return  [i586-linux i686-darwin i686-linux i686-softfloat i686-windows-gnu i686-windows-msvc]
+    22 failed   52 passed  Unspecified x86_64-one-double-vector  [x86_64-darwin x86_64-linux x86_64-linux-avx2 x86_64-linux-avx512 x86_64-softfloat x86_64-windows-gnu x86_64-windows-msvc]
+     5 failed   29 passed  Unspecified x86_64-win64-long-double  [x86_64-linux x86_64-linux-avx512 x86_64-windows-gnu]
+     3 failed   24 passed  Unspecified i686-windows-bf16  [i686-windows-gnu]
+     6 failed    9 passed  Rustc aix-vector-struct-alignment  [powerpc64-aix]
+    40 failed    7 passed  Unspecified csky-vector-alignment  [csky-linux]
+    43 failed   45 passed  Unspecified m68k-i64-alignment  [m68k-linux]
+    12 failed   15 passed  Rustc amdgcn-i128-alignment  [amdgcn]
+     4 failed    1 passed  Rustc amdgcn-decay  [amdgcn]
+     2 failed    8 passed  Llvm arm64_32-sign-extension  [arm64_32-watchos]
+    38 failed  202 passed  Llvm m68k-miscompilation  [m68k-linux]
+    40 failed    0 passed  Llvm powerpc-variadic-complex  [powerpc-linux powerpc-linux-spe powerpc-netbsd]
+    24 failed   21 passed  Llvm vectorcall-long-double  [i686-linux i686-linux-regparm3 i686-linux-regstruct i686-windows-gnu x86_64-linux x86_64-linux-avx2]
+     2 failed    2 passed  Llvm vectorcall-i128-vector  [x86_64-windows-gnu x86_64-windows-msvc]
+     2 failed    6 passed  Llvm vectorcall-tail-call  [x86_64-linux x86_64-linux-avx2]
+     9 failed   30 passed  Llvm x86-thiscall-struct-crash  [i586-linux i686-linux i686-linux-regparm3 i686-linux-regstruct]
+     5 failed    1 passed  Llvm avr-empty-struct  [avr]
+    25 failed   10 passed  Rustc nvptx-overaligned  [nvptx64]
      4 failed    0 passed  Rustc xtensa-unsized  [xtensa-none]
     11 failed   47 passed  Llvm aarch64-tailcc-stack-size  [aarch64-darwin aarch64-linux aarch64-softfloat aarch64-windows aarch64_be-linux]
-     7 failed  170 passed  Llvm x86-tailcc-aligned-stack  [i586-linux i686-linux i686-linux-regparm3 i686-linux-regstruct x86_64-linux]
-    77 failed    4 passed  Rustc x86_64-windows-empty-return  [x86_64-darwin x86_64-linux x86_64-linux-avx2 x86_64-linux-avx512 x86_64-softfloat x86_64-windows-gnu]
-    20 failed   26 passed  Rustc win32-decoration-decay  [i686-windows-gnu i686-windows-msvc i686-windows-regparm2 x86_64-windows-gnu x86_64-windows-msvc]
+    10 failed  167 passed  Llvm x86-tailcc-aligned-stack  [i586-linux i686-linux i686-linux-regparm3 i686-linux-regstruct x86_64-linux x86_64-linux-avx2]
+    79 failed    5 passed  Rustc x86_64-windows-empty-return  [x86_64-darwin x86_64-linux x86_64-linux-avx2 x86_64-linux-avx512 x86_64-softfloat x86_64-windows-gnu]
+    23 failed   24 passed  Rustc win32-decoration-decay  [i686-windows-gnu i686-windows-msvc i686-windows-regparm2 x86_64-windows-gnu x86_64-windows-msvc]
 
 44 signatures that clang cannot pass to itself:
      3x aarch64-windows | disagreement | C fn(i32; ...complex<f64>; complex<f64>; complex<f64>; complex<f64>) -> ()
-     2x aarch64-windows | disagreement | C fn(i32; ...complex<i64>; complex<i64>; complex<i64>; complex<i64>) -> ()
-     1x aarch64-windows | disagreement | C fn(i32; ...complex<u64>; complex<u64>; complex<u64>; complex<u64>) -> ()
+     1x aarch64-windows | disagreement | C fn(i32; ...complex<i64>; complex<i64>; complex<i64>; complex<i64>) -> ()
+     2x aarch64-windows | disagreement | C fn(i32; ...complex<u64>; complex<u64>; complex<u64>; complex<u64>) -> ()
      1x hexagon-linux | disagreement | C fn(; ...complex<i8>; complex<i8>; complex<i8>; complex<i8>; complex<i8>; complex<i8>; complex<i8>; complex<i8>) -> ()
      1x hexagon-linux | disagreement | C fn(; ...complex<u16>; complex<u16>; complex<u16>; complex<u16>; complex<u16>; complex<u16>; complex<u16>; complex<u16>) -> ()
      1x hexagon-linux | disagreement | C fn(; ...complex<u8>; complex<u8>; complex<u8>; complex<u8>; complex<u8>; complex<u8>; complex<u8>; complex<u8>) -> ()
@@ -114,17 +117,16 @@ known disagreements (see src/known.rs):
      1x hexagon-none | disagreement | C fn(; ...complex<u8>; complex<u8>; complex<u8>; complex<u8>; complex<u8>; complex<u8>; complex<u8>; complex<u8>) -> ()
      1x hexagon-none | disagreement | C fn(; ...i32; complex<f32>) -> ()
      1x hexagon-none | disagreement | C fn(; ...i32; complex<i32>) -> ()
-     6x hexagon-none | disagreement | C fn(; ...i32; i32; i32; struct{i32,i32}) -> ()
-     1x i586-linux | disagreement | C fn(; ...complex<f80>; f128) -> ()
-     3x i586-linux | disagreement | C fn(i32; ...f128) -> ()
+     5x hexagon-none | disagreement | C fn(; ...i32; i32; i32; struct{i32,i32}) -> ()
+     4x i586-linux | disagreement | C fn(i32; ...f128) -> ()
      1x i586-linux | disagreement | C fn(i32; i32; i32; i32; i32; i32; i32; i32; i32; ...f128) -> ()
      2x i686-linux | disagreement | C fn(; ...i32; f128) -> ()
-     4x i686-linux | disagreement | C fn(i32; ...f128) -> ()
-     2x i686-windows-gnu | disagreement | C fn(; ...i32; f128) -> ()
-     2x i686-windows-gnu | disagreement | C fn(i32; ...f128) -> ()
-     1x i686-windows-msvc | disagreement | C fn(; ...vec16<bf16>; vec16<bf16>; vec16<bf16>; vec16<bf16>) -> ()
+     3x i686-linux | disagreement | C fn(i32; ...f128) -> ()
+     1x i686-windows-gnu | disagreement | C fn(; ...i32; f128) -> ()
+     3x i686-windows-gnu | disagreement | C fn(i32; ...f128) -> ()
+     2x i686-windows-msvc | disagreement | C fn(; ...vec16<bf16>; vec16<bf16>; vec16<bf16>; vec16<bf16>) -> ()
      2x i686-windows-msvc | disagreement | C fn(; ...vec16<f16>; vec16<f16>; vec16<f16>; vec16<f16>) -> ()
-     3x i686-windows-msvc | disagreement | C fn(; ...vec16<f32>; vec16<f32>; vec16<f32>; vec16<f32>) -> ()
+     1x i686-windows-msvc | disagreement | C fn(; ...vec16<f32>; vec16<f32>; vec16<f32>; vec16<f32>) -> ()
      3x i686-windows-msvc | disagreement | C fn(; ...vec16<f64>; vec16<f64>; vec16<f64>; vec16<f64>) -> ()
      1x i686-windows-msvc | disagreement | C fn(; ...vec16<i16>; vec16<i16>; vec16<i16>; vec16<i16>) -> ()
      1x i686-windows-msvc | disagreement | C fn(; ...vec16<i32>; vec16<i32>; vec16<i32>; vec16<i32>) -> ()
@@ -132,19 +134,20 @@ known disagreements (see src/known.rs):
      1x i686-windows-msvc | disagreement | C fn(; ...vec16<i8>; vec16<i8>; vec16<i8>; vec16<i8>) -> ()
      1x powerpc-linux | disagreement | C fn(; ...ppcf128; f64) -> ()
      3x powerpc-linux | disagreement | C fn(; ...ppcf128; ppcf128) -> ()
-     3x powerpc-linux-spe | disagreement | C fn(; ...i32; ppcf128) -> ()
+     2x powerpc-linux-spe | disagreement | C fn(; ...i32; ppcf128) -> ()
+     1x powerpc-linux-spe | disagreement | C fn(; ...ppcf128; i32) -> ()
      1x powerpc-linux-spe | disagreement | C fn(f32; ...enumI16{()|()}) -> ()
      1x powerpc-linux-spe | disagreement | C fn(i64; i32; ...i32; i32; f64; struct{}; struct{i64}) -> ()
-     2x powerpc64-linux-v1 | disagreement | C fn(; ...i32; vec16<f64>) -> ()
+     1x powerpc64-linux-v1 | disagreement | C fn(; ...i32; vec16<f64>) -> ()
      1x powerpc64-linux-v1 | disagreement | C fn(; ...i32; vec16<i64>) -> ()
-     1x powerpc64-linux-v1 | disagreement | C fn(i32; ...vec16<f64>) -> ()
+     2x powerpc64-linux-v1 | disagreement | C fn(i32; ...vec16<f64>) -> ()
      2x powerpc64-linux-v1 | disagreement | C fn(i32; ...vec16<i64>) -> ()
      3x powerpc64-musl-v2 | disagreement | C fn(i32; ...vec16<f64>) -> ()
      2x powerpc64-musl-v2 | disagreement | C fn(i32; ...vec16<i64>) -> ()
      4x sparc-linux | disagreement | C fn(; ...f128) -> ()
      1x wasm32 | disagreement | C fn(; ...i32; struct@packed8{f128}) -> ()
      1x wasm32-simd | disagreement | C fn(; ...i32; struct@packed1{i64}) -> ()
-     4x x86_64-softfloat | disagreement | C fn(; ...complex<f64>) -> ()
+     5x x86_64-softfloat | disagreement | C fn(; ...complex<f64>) -> ()
      4x x86_64-softfloat | disagreement | C fn(; ...f64) -> ()
      1x x86_64-softfloat | disagreement | C fn(; ...struct{vec8<i32>}) -> ()
 
@@ -155,73 +158,73 @@ region coverage of rustc's ABI code:
 uncovered: 92 regions that only panic, 71 on the allowlist, 0 unexplained
 
 target                     execs    pass    checks rejected failing
-x86_64-linux                 412     369     64648        0      43
-x86_64-linux-avx2            423     366     97871        0      57
-x86_64-linux-avx512          413     361      5874        0      52  (IR only)
-x86_64-softfloat             343     269     27993        0      74
-x86_64-windows-gnu           375     345     69128        0      30
-x86_64-windows-msvc          321     310     59516        0      11
-x86_64-darwin                340     323     55989        0      17
-i686-linux                   437     302     60730        0     135
-i586-linux                   367     262     37393        0     105
-i686-linux-regparm3          360     192      8090        0     168
-i686-linux-regstruct         369     213      7453        0     156
-i686-softfloat               298     241     33651        0      57
-i686-windows-gnu             357     291     56720        0      66
-i686-windows-msvc            365     286     50573        0      79
-i686-windows-regparm2        319     204     10247        0     115
-i686-darwin                  279     246      2346        0      33  (IR only)
-aarch64-linux                322     306     53894        0      16
-aarch64_be-linux             307     279     41473        0      28
-aarch64-softfloat            277     262     29687        0      15
-aarch64-darwin               310     280     50526        0      30
-arm64_32-watchos             288     262     42900        0      26
-aarch64-windows              308     272     45168        0      36
-arm64ec-windows              271     258      2894        0      13  (IR only)
-armv7-linux-hf               315     284     50106        0      31
-arm-linux-soft               254     246     40774        0       8
-armeb-linux-soft             260     251     40957        0       9
-armv7k-watchos               260     256      3299        0       4  (IR only)
-thumbv8m-none                263     247      2735        0      16  (IR only)
-thumbv7a-vexos               255     240      2763        0      15  (IR only)
-riscv64gc-linux              296     263     34758        0      33
-riscv64imac-none             285     275     39113        0      10
-riscv32gc-linux              273     252     32830        0      21
-riscv32imafc-none            276     251     34040        0      25
-riscv32imac-none             251     245     36565        0       6
-riscv32e-none                248     243     34720        0       5
-loongarch64-linux            285     275     47661        0      10
-loongarch64-linux-lasx       306     297     71757        0       9
-loongarch64-softfloat        271     264     38230        0       7
-loongarch32-none             252     246      2636        0       6  (IR only)
-powerpc-netbsd               225     176       930        0      49  (IR only)
-powerpc-linux                247     210     31061        0      37
-powerpc-linux-spe            252     207     30412        0      45
-powerpc64-linux-v1           314     280     37774        0      34
-powerpc64-musl-v2            307     286     40788        0      21
-powerpc64le-linux            276     272     39310        0       4
-powerpc64-aix                254     223      2094        0      31  (IR only)
-s390x-linux                  245     241     29251        0       4
-s390x-linux-z13              291     272     50406        0      19
-s390x-softfloat              241     229     27974        0      12
-mips-linux                   247     233     31770        0      14
-mipsel-linux                 240     224     31586        0      16
-mips64-linux                 284     233     24767        0      51
-mips64el-linux               290     231     24471        0      59
-sparc64-linux                280     245     29758        0      35
-sparc-linux                  249     217     31398        0      32
-hexagon-linux                254     224     30961        0      30
-hexagon-none                 295     252     31737        0      43
-m68k-linux                   365     202     15546       78      85
-csky-linux                   209     169      1708        0      40  (IR only)
-xtensa-none                  212     136       371        0      76  (IR only)
-wasm32                       248     233     27230        0      15
-wasm32-simd                  252     231     29686        0      21
-wasm64                       257     244     28057        0      13
-bpf                          211     177      1676        0      34  (IR only)
-nvptx64                      510     306      2291        0     204  (IR only)
-amdgcn                       234     154       319        0      80  (IR only)
-avr                          192     131       322        0      61  (IR only)
-msp430                       195     141       369        0      54  (IR only)
+x86_64-linux                 426     383     65427        0      43
+x86_64-linux-avx2            420     365     97865        0      55
+x86_64-linux-avx512          418     367      5877        0      51  (IR only)
+x86_64-softfloat             353     277     28448        0      76
+x86_64-windows-gnu           385     354     69515        0      31
+x86_64-windows-msvc          324     312     59356        0      12
+x86_64-darwin                351     331     55845        0      20
+i686-linux                   448     304     61036        0     144
+i586-linux                   374     267     37278        0     107
+i686-linux-regparm3          374     203      8358        0     171
+i686-linux-regstruct         374     217      7942        0     157
+i686-softfloat               304     252     34099        0      52
+i686-windows-gnu             372     297     56982        0      75
+i686-windows-msvc            374     290     51149        0      84
+i686-windows-regparm2        325     211     10374        0     114
+i686-darwin                  287     254      2353        0      33  (IR only)
+aarch64-linux                329     315     54184        0      14
+aarch64_be-linux             315     288     41856        0      27
+aarch64-softfloat            281     264     29839        0      17
+aarch64-darwin               301     275     50074        0      26
+arm64_32-watchos             281     255     42548        0      26
+aarch64-windows              310     274     45033        0      36
+arm64ec-windows              276     263      2909        0      13  (IR only)
+armv7-linux-hf               314     282     49950        0      32
+arm-linux-soft               263     254     41126        0       9
+armeb-linux-soft             262     253     41060        0       9
+armv7k-watchos               273     269      3328        0       4  (IR only)
+thumbv8m-none                272     254      2750        0      18  (IR only)
+thumbv7a-vexos               260     243      2773        0      17  (IR only)
+riscv64gc-linux              292     263     34794        0      29
+riscv64imac-none             288     279     39236        0       9
+riscv32gc-linux              276     255     32858        0      21
+riscv32imafc-none            272     250     33725        0      22
+riscv32imac-none             261     255     36798        0       6
+riscv32e-none                259     254     35076        0       5
+loongarch64-linux            287     278     47895        0       9
+loongarch64-linux-lasx       305     294     71920        0      11
+loongarch64-softfloat        272     264     38591        0       8
+loongarch32-none             255     249      2634        0       6  (IR only)
+powerpc-netbsd               236     184       959        0      52  (IR only)
+powerpc-linux                259     213     31424        0      46
+powerpc-linux-spe            259     214     30676        0      45
+powerpc64-linux-v1           323     291     38230        0      32
+powerpc64-musl-v2            315     294     41258        0      21
+powerpc64le-linux            291     286     40632        0       5
+powerpc64-aix                260     224      2100        0      36  (IR only)
+s390x-linux                  247     243     29686        0       4
+s390x-linux-z13              298     277     50585        0      21
+s390x-softfloat              250     238     28381        0      12
+mips-linux                   258     244     32319        0      14
+mipsel-linux                 251     233     32009        0      18
+mips64-linux                 292     238     24961        0      54
+mips64el-linux               289     228     24605        0      61
+sparc64-linux                282     247     30113        0      35
+sparc-linux                  255     221     31737        0      34
+hexagon-linux                263     233     30886        0      30
+hexagon-none                 300     254     31835        0      46
+m68k-linux                   364     203     15906       78      83
+csky-linux                   215     175      1726        0      40  (IR only)
+xtensa-none                  225     144       383        0      81  (IR only)
+wasm32                       254     238     27577        0      16
+wasm32-simd                  260     238     29700        0      22
+wasm64                       260     247     28318        0      13
+bpf                          221     184      1699        0      37  (IR only)
+nvptx64                      519     311      2296        0     208  (IR only)
+amdgcn                       236     153       320        0      83  (IR only)
+avr                          200     134       332        0      66  (IR only)
+msp430                       197     142       371        0      55  (IR only)
 
 most common rejections:

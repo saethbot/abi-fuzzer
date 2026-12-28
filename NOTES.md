@@ -6,16 +6,18 @@ clang can pass types back and forth correctly**. Findings are to be reported, no
 
 ## State
 
-The last campaign passes (`dev/last-campaign.txt`; seed 91, 60 jobs, 243 s, exit code 0):
+The last campaign that ran to its end passes (`dev/last-campaign.txt`; seed 111, 60 jobs, 260 s, exit
+code 0):
 
-- 19887 programs with 2.1 million value checks, no new findings, and none that fail to compile, except for
-  34 that are too large for m68k's branches. 2475 programs fail in a way that `src/known.rs` explains,
+- 20292 programs with 2.1 million value checks, no new findings, and none that fail to compile, except for
+  34 that are too large for m68k's branches. 2548 programs fail in a way that `src/known.rs` explains,
   most of them on purpose, as samples.
 - 5564 of 5727 regions of ABI code are covered (97.2%). Of the others, 92 can only panic, and
   `expected-uncovered.txt` gives a reason for the remaining 71.
 
 All 100 entries of `src/known.rs` have a witness that still fails as described (`abi-fuzz known`).
-Everything that the following runs found has been explained or fixed as well:
+Everything that the following runs found has been explained or fixed as well, except for the last one,
+whose findings are lost:
 
 | Run on 2026-12-27 | Programs | New findings |
 |---|---|---|
@@ -27,6 +29,15 @@ Everything that the following runs found has been explained or fixed as well:
 | Campaign, 2700 s, seed 81 | 263804 | 11 |
 | Campaign, 60 s, seed 91 | 19887 | 0 |
 | Campaign, 3600 s, seed 101 | 357913 | 4 |
+| Campaign, 60 s, seed 111 | 20292 | 0 |
+| Campaign, 3600 s, seed 121, stopped after 1253 s | 120874 | unknown |
+
+The run with seed 121 was stopped on request, and a campaign saves its findings and its corpus only at the
+end. What its log says: 114349 programs passed, 6124 failed, 36 were rejected (the reason was not saved),
+and the coverage did not grow (1907 of 2051 counters). It had 63 distinct findings, 41 of them from the
+replay. The other 22 can be signatures that clang cannot pass to itself, like all 44 in the run before, or
+new disagreements. Another run with the same seed does not repeat them, because the choice of programs
+also depends on the timing of the threads.
 
 52 of the 68 targets are executed. These 16 are only compared by their LLVM signatures: arm64ec-windows,
 amdgcn, armv7k-watchos, avr, bpf, csky-linux, i686-darwin, loongarch32-none, msp430, nvptx64,
@@ -48,6 +59,12 @@ including ones where they are not supported and therefore fail.
 - A clean campaign means that *this* seed and duration found nothing. Every run of 20 minutes or more has
   turned up something so far, so run more of them:
   `abi-fuzz fuzz --seconds 3600 --seed N`.
+- Up to 22 findings of the interrupted run with seed 121 have not been looked at (see above). To make up
+  for it, start with a new campaign of an hour.
+- A campaign that is interrupted loses its findings and its corpus. It should save them when it gets
+  SIGINT or SIGTERM, or as it goes (`Fuzzer::go` and `Fuzzer::save` in `src/fuzz.rs`).
+- No audit of all targets has been made since the one with seed 9. Entries in `known.rs` and rules in
+  `irsig.rs` have changed since: `abi-fuzz audit --seconds 300 --seed 12`.
 - Entries in `known.rs` match by signature, so they can hide other problems in the same function.
   `only(...)` restricts an entry to arguments of certain types; four entries use it. When that was
   added, two disagreements on mips64 came to light. `x86-regparm` and `powerpc-sparc-complex` are
