@@ -1,6 +1,6 @@
 //! Compiles, links and runs one test case, and classifies the result.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::case::Case;
 use crate::cov::{Global, Trace};
-use crate::emit::{self, Check, Mode, Program};
+use crate::emit::{self, Check, Dir, Mode, Program};
 use crate::extra::Expect;
 use crate::prepare::Info;
 use crate::target::{Link, Run, Target};
@@ -245,7 +245,7 @@ pub fn compile_only(
     let p = emit::emit(case, t, info, Mode::Cross);
     write_sources(&p, dir);
     if t.executes() {
-        compile_objects(tools, t, case, dir).or_else(|| link(tools, t, dir))
+        compile_objects(tools, t, case, dir).or_else(|| link(tools, t, &["r.o", "c.o"], dir))
     } else {
         compile_ir(tools, t, case, dir).err()
     }
@@ -283,7 +283,7 @@ fn compile_ir(
     Ok((read("r.ll"), read("c.ll")))
 }
 
-fn link(tools: &Tools, t: &Target, dir: &Path) -> Option<Kind> {
+fn link(tools: &Tools, t: &Target, objects: &[&str], dir: &Path) -> Option<Kind> {
     let rt = tools.target_dir(t.name).join("rt.o");
     let builtins = tools.target_dir(t.name).join("builtins.a");
     let lld = |flavor: &str| {
@@ -295,13 +295,13 @@ fn link(tools: &Tools, t: &Target, dir: &Path) -> Option<Kind> {
         Link::Elf => {
             let mut c = lld("gnu");
             c.args(["-static", "--no-dynamic-linker", "-z", "norelro", "--gc-sections"]);
-            c.args(["-o", "t.exe", "r.o", "c.o"]).arg(&rt).arg(&builtins);
+            c.args(["-o", "t.exe"]).args(objects).arg(&rt).arg(&builtins);
             c
         }
         Link::Bfd(emu) => {
             let mut c = Command::new(&tools.bfd);
             c.args(["-m", emu, "-static", "--gc-sections", "--no-warn-rwx-segments"]);
-            c.args(["-o", "t.exe", "r.o", "c.o"]).arg(&rt).arg(&builtins);
+            c.args(["-o", "t.exe"]).args(objects).arg(&rt).arg(&builtins);
             c
         }
         Link::Pe(machine) => {
@@ -309,7 +309,8 @@ fn link(tools: &Tools, t: &Target, dir: &Path) -> Option<Kind> {
             c.arg(format!("/machine:{machine}"))
                 .args(["/entry:_start", "/subsystem:console", "/nodefaultlib", "/base:0x10000000"])
                 .args(["/largeaddressaware", "/safeseh:no", "/opt:ref"])
-                .args(["/out:t.pe", "r.o", "c.o"])
+                .arg("/out:t.pe")
+                .args(objects)
                 .arg(&rt)
                 .arg(&builtins);
             if machine != "arm64" {
@@ -326,7 +327,8 @@ fn link(tools: &Tools, t: &Target, dir: &Path) -> Option<Kind> {
             c.args(["-arch", arch, "-platform_version", os, v, v, "-e", "_start"])
                 // Linux does not allow mappings at the low addresses that 32-bit watchOS uses.
                 .args(["-pagezero_size", if t.ptr == 4 { "0x10000000" } else { "0x100000000" }])
-                .args(["-no_fixup_chains", "-dead_strip", "-o", "t.macho", "r.o", "c.o"])
+                .args(["-no_fixup_chains", "-dead_strip", "-o", "t.macho"])
+                .args(objects)
                 .arg(&rt)
                 .arg(&builtins);
             c
@@ -336,7 +338,8 @@ fn link(tools: &Tools, t: &Target, dir: &Path) -> Option<Kind> {
             if t.ptr == 8 {
                 c.arg("-mwasm64");
             }
-            c.args(["--no-entry", "--export=run", "-o", "t.exe", "r.o", "c.o"])
+            c.args(["--no-entry", "--export=run", "-o", "t.exe"])
+                .args(objects)
                 .arg(&rt)
                 .arg(&builtins);
             c
@@ -369,6 +372,67 @@ fn link(tools: &Tools, t: &Target, dir: &Path) -> Option<Kind> {
         Link::MachO(_) => convert("t.macho", image::macho_to_elf),
         _ => None,
     }
+}
+
+/// Compile files that were not generated, and run the program if they contain a `main`. It is wrong if that
+/// does not return 0. The options have to select the target, so that a comment can quote them.
+pub fn pair(
+    tools: &Tools,
+    t: &Target,
+    files: &[PathBuf],
+    rustc: &[String],
+    clang: &[String],
+    dir: &Path,
+) -> Option<Kind> {
+    let mut objects = vec![];
+    let mut runs = false;
+    let compile_c = |source: &Path, args: &[&str], object: &str| {
+        let mut c = Command::new(&tools.clang);
+        c.current_dir(dir).args(clang).args(["-w", "-fno-crash-diagnostics", "-c"]).args(args);
+        let o = exec(c.arg(source).args(["-o", object]), dir, "clang", COMPILE_TIMEOUT);
+        (!o.ok()).then(|| clang_failure(&o))
+    };
+    // The runtime does not call `main`, and has a check to report instead of an exit code.
+    let wrapper = "extern int repro_main(void);\nextern void abi_check(__UINTPTR_TYPE__, __UINTPTR_TYPE__);\n\
+                   void abi_main(void) { abi_check(repro_main() == 0, 0); }\n";
+    for f in files {
+        let text = std::fs::read_to_string(f).expect("read reproducer");
+        let failure = if f.extension().is_some_and(|x| x == "rs") {
+            let mut c = Command::new(&tools.rustc);
+            c.env("RUSTC_BOOTSTRAP", "1")
+                .env("RUSTC_ICE", "0")
+                .env("LLVM_PROFILE_FILE", "/dev/null");
+            c.current_dir(dir).args(["--edition=2024", "--crate-type=lib", "-Cpanic=abort"]);
+            c.args(rustc).arg("--sysroot").arg(tools.target_dir(t.name).join("sysroot"));
+            let o = exec(c.arg("--emit=obj=r.o").arg(f), dir, "rustc", COMPILE_TIMEOUT);
+            objects.push("r.o");
+            (!o.ok()).then(|| rustc_failure(&o))
+        } else {
+            runs |= text.contains("main(");
+            if f.extension().is_some_and(|x| x == "ll") {
+                let copy = dir.join("t.ll");
+                std::fs::write(&copy, text.replace("@main(", "@repro_main(")).expect("write t.ll");
+                objects.push("ll.o");
+                compile_c(&copy, &[], "ll.o")
+            } else {
+                objects.push("c.o");
+                compile_c(f, &["-Dmain=repro_main"], "c.o")
+            }
+        };
+        if failure.is_some() {
+            return failure;
+        }
+    }
+    if !runs {
+        return None;
+    }
+    std::fs::write(dir.join("main.c"), wrapper).expect("write main.c");
+    objects.push("main.o");
+    let failure = compile_c(&dir.join("main.c"), &[], "main.o");
+    let check = Check { func: 0, dir: Dir::CToRustRet, path: "main".into(), shape: "i32".into() };
+    let p =
+        Program { rust: String::new(), c: String::new(), checks: vec![check], layout_checks: 0 };
+    failure.or_else(|| link(tools, t, &objects, dir)).or_else(|| execute(tools, t, &p, dir).0)
 }
 
 fn write_exe(path: &Path, bytes: &[u8]) {
@@ -519,7 +583,8 @@ pub fn run(tools: &Tools, info: &Info, case: &Case, dir: &Path, cov: Option<&Glo
         let ok = k.is_none() as usize;
         (k, ok)
     } else if t.executes() {
-        match compile_objects(tools, t, case, dir).or_else(|| link(tools, t, dir)) {
+        match compile_objects(tools, t, case, dir).or_else(|| link(tools, t, &["r.o", "c.o"], dir))
+        {
             Some(k) => (Some(k), 0),
             None => execute(tools, t, &p, dir),
         }
@@ -559,7 +624,10 @@ pub fn controls(tools: &Tools, info: &Info, case: &Case, dir: &Path) -> Controls
     let ok = |mode| {
         let p = emit::emit(case, t, info, mode);
         write_sources(&p, dir);
-        if compile_objects(tools, t, case, dir).or_else(|| link(tools, t, dir)).is_some() {
+        if compile_objects(tools, t, case, dir)
+            .or_else(|| link(tools, t, &["r.o", "c.o"], dir))
+            .is_some()
+        {
             return Some(false);
         }
         // Only one half of the checks runs in this mode, so the count is off by design. But if there

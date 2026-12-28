@@ -32,6 +32,7 @@ name, for example `setup.sh compiler` after changing the compiler, followed by `
     abifuzz=build/abi-fuzz/tool/release/abi-fuzz
     $abifuzz fuzz --seconds 600    # systematic sweep first, then random; exit code 1 on findings
     $abifuzz known                 # do all known disagreements still fail as described?
+    $abifuzz reproduce             # do the minimal examples in reproducers/ still fail as described?
     $abifuzz report                # ABI code that the last run did not reach
     $abifuzz run FILE              # one test case or finding, with the LLVM signatures
     $abifuzz targets               # how each target is tested
@@ -83,6 +84,7 @@ arguments, ...) are in `src/extra.rs`. Those run from Rust to Rust, or are only 
 | `src/irsig.rs` | Comparison of LLVM signatures |
 | `src/fuzz.rs`, `src/reduce.rs` | The fuzzing loop and the reducer |
 | `src/known.rs` | Known disagreements |
+| `reproducers/`, `src/repro.rs` | Minimal examples of unreported problems on tier 1 targets, and their check |
 | `src/cov.rs`, `scripts/coverage.sh` | Coverage |
 | `scripts/instrument-wrapper.sh`, `bootstrap.toml` | How the instrumented compiler is built |
 | `dev/` | Helper scripts from development |

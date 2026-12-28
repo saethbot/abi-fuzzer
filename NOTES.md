@@ -71,7 +71,8 @@ including ones where they are not supported and therefore fail.
   broad. Anything that the former hides should also show up on the i686 targets without regparm. Conversely, many entries match signatures that work (see the "passed"
   column). A wrong return value is no longer blamed on entries about arguments:
   `x86-fastcall-small-struct` had hidden `vectorcall-hva` on Linux that way.
-- Nothing has been reported upstream yet. See "Upstream" below for what others have reported.
+- Nothing has been reported upstream yet. `reproducers/` has minimal examples for the 26 entries that affect
+  tier 1 targets and that nobody seems to have reported. See "Upstream" below for the others.
 - Once, clang ran for over 20 seconds on an arm64-apple-macosx program. Not reproduced.
 - `irsig.rs` treats narrow integers as whole registers on big-endian targets other than MIPS, too, so
   the audit cannot tell on which side of a register a value is.
@@ -203,15 +204,15 @@ Bugs in clang or LLVM that stable code can run into:
 
 - `x86-thiscall-struct-crash` (i686): with optimisation, rustc aborts, too. An example for MSVC is a call
   of `extern "thiscall" fn(S)` with `#[repr(C)] struct S(i32)`.
-- `x86-union-expansion` (i686), `x86-fastcall-i64` (i686 Linux), `x86_64-avx-union` (x86-64 Linux with AVX),
+- `x86-union-expansion` (i686), `x86_64-avx-union` (x86-64 Linux with AVX),
   `aarch64-darwin-variadic-vector-struct` (macOS).
 
 Those that need an unstable feature: `x86-32-preserve-most-return`, `x86-32-preserve-most-unwind`,
-`x86-tailcc-aligned-stack`, `aarch64-tailcc-stack-size`, `x86-interrupt-fpo`, `aarch64-windows-variadic-half`,
+`x86-tailcc-aligned-stack`, `aarch64-tailcc-reload`, `x86-interrupt-fpo`, `aarch64-windows-variadic-half`,
 `vectorcall-i128-vector`, `vectorcall-long-double`, `vectorcall-tail-call`, `x86_64-union-f128-doubles`.
 
 Nobody is clearly wrong about `zero-size-member` (likely the most relevant one, since a member of type
-`[T; 0]` is enough), `x86-thiscall-struct`, `x86-32-return-odd-fields`, `x86-msvc-explicit-alignment`,
+`[T; 0]` is enough), `x86-fastcall-i64` (i686 Linux), `x86-thiscall-struct`, `x86-32-return-odd-fields`, `x86-msvc-explicit-alignment`,
 `x86-windows-variadic-vector`, `vector-of-128-bit-elements`, `x86_64-one-double-vector`,
 `x86_64-win64-long-double`, `vectorcall-x86_64-sysv` and `x86-complex-f128`.
 
@@ -234,20 +235,38 @@ Entries marked `Deliberate` or `Unspecified` are not rustc bugs, and `Llvm` ones
 
 ### Upstream
 
-What a search on 2026-12-27 found. Entries that are not listed may still have been reported: for most of
-rustc's, only a few phrases were tried, so search again before reporting.
+What several rounds of searches on 2026-12-27 and 2026-12-28 found, about 200 queries in total.
+
+**Tier 1.** Of the 40 entries, 14 are reported or fixed:
 
 | Entry | Issue or pull request |
 |---|---|
-| `mixed-vector-aggregate` | rust-lang/rust#167592; #167595 fixes it (open) |
-| `x86_64-windows-empty-return` | rust-lang/rust#164207 (open) and #164912 (closed) are the same panic |
+| `mixed-vector-aggregate` | rust-lang/rust#167592 (open); #167595 fixes it (open) |
+| `x86_64-windows-empty-return` | rust-lang/rust#164207 (open); #164912 is a duplicate |
+| `x86-fastcall-small-struct` | rust-lang/rust#91167 (open), where GCC was suspected |
+| `empty-struct` on i686 | rust-lang/rust#161117 (open) |
+| `x86-regparm` | rust-lang/rust#145694 (open); #161027 fixes it (open) |
+| `zero-size-member` | rust-lang/rust#58487 (open), a question left over from #56877 |
+| `x86-fastcall-i64` | llvm/llvm-project#109987, closed as not planned: considered a bug in GCC |
+| `x86-32-preserve-most-return` | llvm/llvm-project#122648 and #39759 (open) |
 | `x86-32-preserve-most-unwind` | llvm/llvm-project#113401 (open), a comment has the same example |
-| `x86-32-preserve-most-return` | not found, but it has the same cause |
+| `x86-interrupt-fpo` | llvm/llvm-project#63958 (open), the same assertion, but with regcall |
+| `vectorcall-tail-call` | llvm/llvm-project#254126 (open) |
+| `x86_64-avx-union` | llvm/llvm-project#183723 (open); #221746 rewrites the classification (open, not tried) |
+| `aarch64-tailcc-reload` | llvm/llvm-project#247777 (open); #250910 fixes it (open, not tried) |
+| `x86-tailcc-aligned-stack` | fixed by llvm/llvm-project#235417 on 2026-10-27, judging by the code; not tried |
+
+Nothing was found for the other 26. They are in `reproducers/`, whose `README.md` also mentions related reports.
+Search again before reporting one: `zero-size-member` and `x86-fastcall-i64` only turned up late, in the
+references of another issue and with different words.
+
+**Others.** Entries that are not listed may still have been reported, since only a few phrases were tried:
+
+| Entry | Issue or pull request |
+|---|---|
 | `preserve-most-return` | llvm/llvm-project#248319; #248816 fixes RISC-V. LoongArch was said to be unfixed |
 | `avr-dropped-varargs` | not found |
-| `vectorcall-tail-call` | llvm/llvm-project#254126 (open) |
 | `m68k-miscompilation` (flags) | llvm/llvm-project#152816, meant to be fixed by #168485, but seen with LLVM 23.1.8; #213564 (open) |
-| `x86_64-avx-union` and others on x86-64 | llvm/llvm-project#221746 (open) rewrites the classification; not tried |
 | variadic functions on Hexagon | llvm/llvm-project#251324 (open); does not mention empty structs |
 | `empty-struct` on sparc64 | llvm/llvm-project#217065 (open) is about how clang passes these |
 | `sparc64-slot-count` | not found. The code came with llvm/llvm-project#155829 |
@@ -285,3 +304,10 @@ rustc's, only a few phrases were tried, so search again before reporting.
   covered both a clang quirk on aarch64-softfloat and `transparent-union-alignment` on 32-bit Arm.
 - The GitHub repository uses SHA-256, so a local one needs `git init --object-format=sha256`.
 - Crashing test programs used to leave gigabytes of core dumps; `disable_core_dumps` prevents that.
+- `gh search issues -- "several words"` searches for that exact phrase and finds next to nothing. Pass the words as
+  separate arguments.
+- A small example can work by accident, like a generated program, or fail for another reason than intended. For each
+  pair in `reproducers/`, the LLVM signatures of both sides were compared as well.
+- Writing small examples showed that three explanations in `known.rs` were wrong, although their witnesses failed as
+  expected: `aarch64-tailcc-reload` had been attributed to the size of the arguments, `x86_64-avx-union`
+  to arrays of vectors, and `x86-64-bit-vector-return` had rustc and clang the wrong way round.

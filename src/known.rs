@@ -368,10 +368,11 @@ pub const KNOWN: &[Known] = &[
     ),
     known(
         "x86-fastcall-i64",
-        Llvm,
+        Unspecified,
         "GCC (16.2.1 on Linux) lets a 64-bit integer use up `ecx` and `edx` in fastcall functions, even \
-         though it is passed on the stack, and so does rustc. Clang does not. Vectorcall, which GCC \
-         does not have, works the same way in both",
+         though it is passed on the stack, and so does rustc. Clang does not, like MSVC, and LLVM's \
+         developers consider it a bug in GCC (llvm/llvm-project#109987, closed as not planned). \
+         Vectorcall, which GCC does not have, works the same way in both",
         |t, f| {
             x86_32(t) && !t.rust.contains("msvc") && fastcall(f) && f.params.iter().any(wide_int)
         },
@@ -641,7 +642,8 @@ pub const KNOWN: &[Known] = &[
         "zero-size-member",
         Unspecified,
         "a struct with a member of type `[T; 0]` or `struct {}`, which are GNU extensions in C: clang \
-         does not treat it as a homogeneous aggregate, or as a wrapper around a vector",
+         does not treat it as a homogeneous aggregate, or as a wrapper around a vector. rustc ignores \
+         such members, see rust-lang/rust#58487",
         |t, f| {
             let zero = |t: &Ty| matches!(t, Ty::Array(_, 0));
             let wide = |t: &Ty| matches!(t, Ty::Vector(_, 32..));
@@ -885,7 +887,7 @@ pub const KNOWN: &[Known] = &[
         "x86-thiscall-struct",
         Unspecified,
         "a small struct as the first argument of a thiscall function: clang passes its contents in \
-         `ecx`, rustc passes it on the stack. The convention is meant for a `this` pointer",
+         `ecx`, rustc and GCC pass it on the stack. The convention is meant for a `this` pointer",
         |t, f| {
             x86_32(t)
                 && f.conv == Conv::Thiscall
@@ -1039,10 +1041,10 @@ pub const KNOWN: &[Known] = &[
     known(
         "x86_64-avx-union",
         Llvm,
-        "a union of 16-byte vectors, or of arrays of them, that is larger than 16 bytes: its upper \
-         half has no class of its own, so the psABI (3.2.3, 5c) puts it in memory, like rustc does. \
-         Clang only keeps track of 16 bytes and passes it in a YMM or ZMM register. For structs it \
-         checks for this, but not for unions, see `X86_64ABIInfo::classify`",
+        "a union with more than 16 bytes, of which not all are part of a vector of that size: the psABI \
+         (3.2.3, 5c) puts it in memory, and so do rustc and GCC. Clang only keeps track of 16 bytes. If \
+         a member is a vector (or an `f128`), it uses a YMM or ZMM register for all of the union. For \
+         structs it checks for this, but not for unions, see `X86_64ABIInfo::classify`",
         |t, f| {
             let max = if t.name == "x86_64-linux-avx512" { 64 } else { 32 };
             let sse = |t: &Ty| has_vector(t) || has(t, &[Sc::F128]);
@@ -1050,7 +1052,10 @@ pub const KNOWN: &[Known] = &[
                 Ty::Union(g) => {
                     let size = t.layout(8).0;
                     let full = |f: &Ty| matches!(f.peel(), Ty::Vector(..)) && f.layout(8).0 == size;
-                    size > 16 && size <= max && g.f.iter().any(sse) && !g.f.iter().any(full)
+                    // Clang gets it right if all members are larger than 16 bytes, but no vectors.
+                    let vector = |f: &Ty| sse(f) && (f.layout(8).0 == 16 || full(f));
+                    let agree = g.f.iter().any(full) && g.f.iter().all(vector);
+                    size > 16 && size <= max && g.f.iter().any(vector) && !agree
                 }
                 _ => false,
             };
@@ -1124,8 +1129,9 @@ pub const KNOWN: &[Known] = &[
     known(
         "x86-64-bit-vector-return",
         Rustc,
-        "structs containing 64-bit vectors are returned in memory, even where other small structs are \
-         returned in registers. Rust only has such vectors with `repr(simd)`, which is unstable",
+        "clang returns structs containing 64-bit vectors in memory, even where other small structs are \
+         returned in registers, but rustc returns them like the others. Rust only has such vectors \
+         with `repr(simd)`, which is unstable",
         |t, f| {
             x86_32(t)
                 && f.ret
@@ -1306,8 +1312,8 @@ pub const KNOWN: &[Known] = &[
         known(
             "x86-thiscall-struct-crash",
             Llvm,
-            "with optimisation, LLVM crashes in `TargetLowering::LowerCallTo` on thiscall calls that \
-             pass a struct on the stack, no matter which compiler they come from",
+            "LLVM crashes on thiscall tail calls that pass a struct on the stack, no matter which \
+             compiler they come from. This is the same crash as in `vectorcall-tail-call`",
             |t, f| x86_32(t) && f.conv == Conv::Thiscall && f.params.iter().any(aggregate_like),
         ),
     ),
@@ -1339,10 +1345,11 @@ pub const KNOWN: &[Known] = &[
         |t, x| x == X::ForeignUnsized && t.file == "xtensa",
     ),
     known_extra(
-        "aarch64-tailcc-stack-size",
+        "aarch64-tailcc-reload",
         Llvm,
-        "`extern \"tail\"` on AArch64: goes wrong if the size of a struct that is passed on the stack \
-         is not a multiple of 16",
+        "`extern \"tail\"` on AArch64: the callee pops its arguments, and the caller undoes that right \
+         after the call. A reload from the stack can end up before that instruction, and then reads \
+         from the wrong address",
         Symptom::Values,
         |t, x| x == X::Tail && t.file == "aarch64",
     ),
@@ -1350,7 +1357,8 @@ pub const KNOWN: &[Known] = &[
         "x86-tailcc-aligned-stack",
         Llvm,
         "`extern \"tail\"` on x86: the callee pops its arguments, and LLVM gets the amount wrong if \
-         one of them is aligned to more than the stack (32 bits), or more than 16 bytes (64 bits)",
+         one of them is aligned to more than the stack (32 bits), or more than 16 bytes (64 bits). \
+         Fixed in LLVM on 2026-10-27, but not in the version used here",
         Symptom::Values,
         |t, x| x == X::Tail && t.is_x86(),
     ),

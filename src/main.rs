@@ -12,6 +12,7 @@ mod irsig;
 mod known;
 mod prepare;
 mod reduce;
+mod repro;
 mod rng;
 mod run;
 mod sweep;
@@ -32,6 +33,7 @@ commands:
   fuzz [--seconds N] [--seed N] [--corpus FILE]
                        fuzz, then save the corpus, the findings and the coverage
   known                check that every known disagreement still fails as described
+  reproduce [NAME]...  check that the examples in reproducers/ still fail as described
   audit [--seconds N] [--seed N]
                        list signatures that differ on targets where programs are executed, and that
                        no known disagreement explains
@@ -194,6 +196,7 @@ fn main_() -> Result<bool, String> {
         }
         "report" => report(&tools),
         "known" => fuzz::check_witnesses(&tools, a.jobs),
+        "reproduce" => repro::all(&tools, &a.rest[1..], a.jobs),
         "audit" => fuzz::audit(&tools, &a.targets, a.seconds, a.seed, a.jobs),
         "run" => {
             let path = a.rest.get(1).ok_or(USAGE)?;
